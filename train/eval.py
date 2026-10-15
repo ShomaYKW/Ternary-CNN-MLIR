@@ -18,7 +18,7 @@ import torch.nn as nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from data.dataloader import get_cifar10_loaders  # noqa: E402
+from data.dataloader import DATA_ROOT, get_cifar10_loaders  # noqa: E402
 from train.ternary import ternary_layers  # noqa: E402
 from train.train import load_trained, run_epoch  # noqa: E402
 
@@ -91,7 +91,8 @@ def evaluate(ckpt_path: str, device: Optional[torch.device] = None,
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, cfg = load_trained(ckpt_path, device)
-    _, _, test_loader = get_cifar10_loaders(data_root or cfg["data_root"], batch_size, num_workers)
+    # Use the given root, else the loader's default; the path stored in the checkpoint may be stale.
+    _, _, test_loader = get_cifar10_loaders(data_root or DATA_ROOT, batch_size, num_workers)
     _, test_acc = run_epoch(model, test_loader, nn.CrossEntropyLoss(), device, amp=False)
 
     result = {

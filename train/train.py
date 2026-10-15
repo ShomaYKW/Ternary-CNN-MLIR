@@ -44,7 +44,7 @@ DEFAULTS = {
     "model": "resnet8",
     "mode": "fp32",               # "fp32" | "qat"
     "fp32_ckpt": None,            # required for qat
-    "data_root": "cache",         # CIFAR dir; relative paths resolve against the repo root, not the cwd
+    "data_root": "data",          # CIFAR dir (holds the .tar.gz / cifar-10-batches-py); relative to the repo root
     "out_dir": "runs/default",
     "seed": 0,
     "epochs": 200,

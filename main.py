@@ -65,8 +65,8 @@ def run_model(name: str, args: argparse.Namespace, device: torch.device) -> Dict
     qat_best = qat_dir / "best.pt"
 
     # ---- 3. Test evaluation (once, on best-on-val checkpoints)
-    fp32_eval = evaluate(str(fp32_best), device)
-    qat_eval = evaluate(str(qat_best), device)
+    fp32_eval = evaluate(str(fp32_best), device, data_root=fp32_cfg["data_root"])
+    qat_eval = evaluate(str(qat_best), device, data_root=qat_cfg["data_root"])
 
     # ---- 4. Freeze + torch.export (CPU)
     export = export_checkpoint(str(qat_best))

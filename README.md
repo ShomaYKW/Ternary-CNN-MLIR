@@ -51,15 +51,19 @@ cd ~/ternary-cnn-mlir          # run every command below from the repo root
 
 ### Dataset
 
-The loaders do not download CIFAR-10. Point `data_root` at the folder that contains
-`cifar-10-batches-py/`. Every command below passes it with `--set`:
+The loaders never download CIFAR-10. By default they read from the repo's `data/` folder: put
+`cifar-10-python.tar.gz` there, and it is extracted to `data/cifar-10-batches-py/` on the first run.
+Relative `data_root` paths are resolved against the repo root, so commands work from any directory.
+
+The commands below pass the location explicitly with `--set data_root=$DATA`. With the default location you
+can drop that flag:
 
 ```bash
-DATA=/home/sxy901/gan_cifar10/data
+DATA=data        # or any folder containing cifar-10-python.tar.gz or cifar-10-batches-py/
 ```
 
-To fetch the dataset elsewhere, run once:
-`python -c "import torchvision; torchvision.datasets.CIFAR10('<dir>', download=True)"`.
+If you don't have the archive yet, download it once:
+`python -c "import torchvision; torchvision.datasets.CIFAR10('data', download=True)"`.
 
 ## Running
 
