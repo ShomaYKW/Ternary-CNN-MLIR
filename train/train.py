@@ -44,7 +44,7 @@ DEFAULTS = {
     "model": "resnet8",
     "mode": "fp32",               # "fp32" | "qat"
     "fp32_ckpt": None,            # required for qat
-    "data_root": "./cache",       # CIFAR download dir (kept out of the data/ code package)
+    "data_root": "cache",         # CIFAR dir; relative paths resolve against the repo root, not the cwd
     "out_dir": "runs/default",
     "seed": 0,
     "epochs": 200,
