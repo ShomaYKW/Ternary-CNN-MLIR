@@ -134,14 +134,9 @@ def emit_pair(model: nn.Module, layer_name: str, bn_name: str) -> None:
     layer = model.get_submodule(layer_name)
     bn = model.get_submodule(bn_name)
 
-    T, s, b = compute_fold(layer, bn)               # needs the ternary layer -> before any mutation
+    T, s, b = compute_fold(layer, bn)                    # needs the ternary layer + BN -> before mutation
     _set_submodule(model, layer_name, make_plain(layer, T))
-
-    # Eval-mode BN: gamma*(z - mu)/sqrt(var + eps) + beta  ->  s*z/sqrt((1-eps)+eps) + b  ~=  s*z + b
-    bn.weight.copy_(s)
-    bn.bias.copy_(b)
-    bn.running_mean.zero_()
-    bn.running_var.fill_(1.0 - bn.eps)
+    _set_submodule(model, bn_name, ScaleBias(s, b))      # BN removed: epilogue = x * s + b exactly
 
 
 # ================================================================ 4. emit (no BN)
