@@ -2,7 +2,7 @@
 import a folded ternary ExportedProgram into MLIR and dump 
 it at 3 lowering stage
 
-raw : wdhat the importer emitted : 1:1, ATen ops, scalar still runtime values
+raw : what the importer emitted : 1:1, ATen ops, scalar still runtime values
 torch : normalized torch dialect 
 linalg-on-tensor : after torch to linalg conversion, which the pass will consume
 """
