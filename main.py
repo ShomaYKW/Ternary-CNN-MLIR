@@ -24,7 +24,7 @@ import torch
 from train.eval import evaluate
 from train.export import export_checkpoint
 from train.train import MODELS, apply_overrides, make_cfg, train
-
+from analysis.per_layer_analysis import analyze
 
 def stage_done(out_dir: Path, epochs: int) -> bool:
     """True if this run already trained for the requested number of epochs."""
@@ -118,4 +118,14 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    #main()
+    PATH = "ternary-cnn-mlir/runs/resnet8_fp32/best.pt"
+    PATH = "ternary-cnn-mlir/runs/resnet8_qat/resnet8_ternary.pt2"
+    #PATH = "ternary-cnn-mlir/runs/mobilenetv3_small_fp32/best.pt"
+    #PATH = "ternary-cnn-mlir/runs/mobilenetv3_small_qat/best.pt"
+    #PATH = "ternary-cnn-mlir/runs/resnet18_fp32/best.pt"
+    #PATH = "ternary-cnn-mlir/runs/resnet18_qat/best.pt"
+    analyze(PATH)
+
+
+
