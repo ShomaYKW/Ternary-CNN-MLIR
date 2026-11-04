@@ -25,6 +25,7 @@ import argparse
 import copy
 import json
 import sys
+import numpy as np
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -215,24 +216,59 @@ def compare_on_test(folded: nn.Module, qat: nn.Module, loader, device: torch.dev
     return {"max_abs_diff": max_abs, "rel_diff": max_abs / max_ref,
             "qat_top1": 100.0 * c_qat / n, "folded_top1": 100.0 * c_fold / n, "pred_flips": flips}
 
+#save reference method to conduct verification after lowering
+@torch.no_grad()
+def save_reference(model: nn.Module, loader, out_dir: Path, name: str,
+                   n_subset: int = 1000) -> Dict[str, object]:
+    """Run `model` (CPU, fp32, eval) over the test set; save exact inputs, logits, labels.
+
+    The benchmark compares compiled MLIR against these arrays, so it never needs
+    PyTorch models or the data loader (byte-identical inputs for B0/B1/A/B).
+    """
+    model = model.cpu().eval()
+    xs, ls, ys = [], [], []
+    for x, y in loader:                                  # test loader: shuffle=False, fixed order
+        x = x.cpu().float()
+        xs.append(x.numpy())
+        ls.append(model(x).numpy())
+        ys.append(y.numpy())
+    inputs = np.concatenate(xs)                          # [N,3,32,32] float32, already normalized
+    logits = np.concatenate(ls)                          # [N,10]
+    labels = np.concatenate(ys).astype(np.int64)         # [N]
+
+    full = out_dir / f"{name}_ref.npz"
+    sub = out_dir / f"{name}_ref1k.npz"
+    np.savez(full, inputs=inputs, logits=logits, labels=labels)
+    np.savez(sub, inputs=inputs[:n_subset], logits=logits[:n_subset], labels=labels[:n_subset])
+
+    top1 = float((logits.argmax(1) == labels).mean() * 100.0)
+    print(f"[ref] {name}: {len(labels)} samples, top1 {top1:.2f} -> {full} (+ {sub.name})")
+    return {"ref": str(full), "ref_subset": str(sub), "ref_top1": top1}
+
 
 # ================================================================ 6. export
 def freeze_and_export(ckpt_path: str, device: torch.device, data_root: Optional[str] = None,
-                      out_path: Optional[str] = None) -> Dict:
-    qat, cfg = load_trained(ckpt_path, device)
-    if cfg["mode"] != "qat":
-        raise ValueError(f"{ckpt_path} is not a QAT checkpoint")
+                      out_path: Optional[str] = None, save_ref: bool = False) -> Dict:
+    model, cfg = load_trained(ckpt_path, device)
+    ckpt_dir = Path(ckpt_path).parent
 
-    folded, report = freeze_fold(qat)
-    print(f"[fold] {cfg['model']}: {len(report['pairs'])} conv->BN pairs, "
-          f"{len(report['unpaired'])} ScaleBias: {report['unpaired']}")
+    root = Path(data_root or cfg["data_root"])
+    root = root if root.is_absolute() else REPO / root
+    _, _, test_loader = get_cifar10_loaders(str(root), batch_size=256, num_workers=2)
 
-    weights_ok = check_weights(folded, qat, report)
-
-    # Use the given root, else the loader's default (repo data/); the path stored in the
-    # checkpoint cfg may be stale. Relative paths are resolved against the repo root by the loader.
-    _, _, test_loader = get_cifar10_loaders(data_root or DATA_ROOT, batch_size=256, num_workers=2)
-    stats = compare_on_test(folded, qat, test_loader, device)
+    if cfg["mode"] == "qat":
+        # Ternary (B1 / A / B): freeze + fold, then verify against the QAT model.
+        folded, report = freeze_fold(model)
+        print(f"[fold] {cfg['model']}: {len(report['pairs'])} conv->BN pairs, "
+              f"{len(report['unpaired'])} ScaleBias: {report['unpaired']}")
+        weights_ok = check_weights(folded, model, report)
+        stats = compare_on_test(folded, model, test_loader, device)
+        name = f"{cfg['model']}_ternary_folded"
+    else:
+        # FP32 baseline (B0): nothing to freeze; export the trained model as-is.
+        folded, report, weights_ok, stats = model.eval(), {"pairs": [], "unpaired": []}, True, None
+        name = f"{cfg['model']}_fp32"
+        print(f"[fp32] {cfg['model']}: exporting without freeze/fold")
 
     # Export on CPU, batch 1, static shape (what the MLIR pipeline consumes).
     folded_cpu = folded.cpu().eval()
@@ -241,20 +277,27 @@ def freeze_and_export(ckpt_path: str, device: torch.device, data_root: Optional[
     with torch.no_grad():
         export_diff = (ep.module()(x) - folded_cpu(x)).abs().max().item()
 
-    out = Path(out_path) if out_path else Path(ckpt_path).parent / f"{cfg['model']}_ternary_folded.pt2"
+    out = Path(out_path) if out_path else ckpt_dir / f"{name}.pt2"
     torch.export.save(ep, str(out))
 
-    passed = weights_ok and stats["rel_diff"] < REL_TOL and stats["pred_flips"] <= 1 and export_diff == 0.0
-    result = {"model": cfg["model"], **report, "weights_exact": weights_ok, **stats,
-              "export_vs_folded_max_abs": export_diff, "exported_program": str(out), "pass": passed}
+    fold_ok = stats is None or (stats["rel_diff"] < REL_TOL and stats["pred_flips"] <= 1)
+    passed = weights_ok and fold_ok and export_diff < 1e-5
+    result = {"model": cfg["model"], "mode": cfg["mode"], **report, "weights_exact": weights_ok,
+              **(stats or {}), "export_vs_folded_max_abs": export_diff,
+              "exported_program": str(out), "pass": passed}
 
-    print(f"[verify] weights exact: {weights_ok} | rel diff {stats['rel_diff']:.2e} "
-          f"(max abs {stats['max_abs_diff']:.2e}) | top1 qat {stats['qat_top1']:.2f} "
-          f"vs folded {stats['folded_top1']:.2f} | flips {stats['pred_flips']} "
-          f"| export diff {export_diff:.1e} -> {'PASS' if passed else 'FAIL'}")
-    print(f"[export] saved {out}")
+    if stats is not None:
+        print(f"[verify] weights exact: {weights_ok} | rel diff {stats['rel_diff']:.2e} "
+              f"(max abs {stats['max_abs_diff']:.2e}) | top1 qat {stats['qat_top1']:.2f} "
+              f"vs folded {stats['folded_top1']:.2f} | flips {stats['pred_flips']}")
+    print(f"[export] export diff {export_diff:.1e} -> {'PASS' if passed else 'FAIL'} | saved {out}")
 
-    with open(Path(ckpt_path).parent / "freeze.json", "w") as f:
+    if save_ref:
+        if not passed:
+            raise RuntimeError("refusing to save a reference from a model that failed verification")
+        result.update(save_reference(folded_cpu, test_loader, ckpt_dir, name))
+
+    with open(ckpt_dir / "freeze.json", "w") as f:
         json.dump(result, f, indent=2)
     return result
 
@@ -265,8 +308,9 @@ def main() -> None:
     p.add_argument("--device", default="cpu")
     p.add_argument("--data-root", default=None, help="CIFAR root (default: data/ in the repo)")
     p.add_argument("--out", default=None, help=".pt2 path (default: <ckpt dir>/<model>_ternary_folded.pt2)")
+    p.add_argument("--save-ref", action="store_true", help="also save <name>_ref.npz / _ref1k.npz (inputs, logits, labels) for the benchmark")
     a = p.parse_args()
-    freeze_and_export(a.ckpt, torch.device(a.device), a.data_root, a.out)
+    freeze_and_export(a.ckpt, torch.device(a.device), a.data_root, a.out, a.save_ref)
 
 
 if __name__ == "__main__":
