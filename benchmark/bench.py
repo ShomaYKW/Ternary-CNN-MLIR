@@ -1,78 +1,104 @@
-"""Environment record stored next to every benchmark result."""
-import datetime as dt
-import os
-import platform
-import socket
-import subprocess
+"""Benchmark one compiled model variant end to end.
+
+  compile (fixed PIPELINE) -> L3 verify vs ref.npz -> latency (end-to-end and kernel-only)
+  -> results/<tag>.json (with environment record and file hashes)
+
+Usage (pin to one core):
+  taskset -c 0 python benchmark/bench.py --tag B0_resnet8 \
+      --mlir compiler/ir/resnet8/FP32/fp32.linalg-on-tensors.mlir \
+      --ref runs/resnet8_fp32/resnet8_fp32_ref.npz
+"""
+import argparse
+import hashlib
+import json
+import sys
+import time
 from pathlib import Path
-from typing import Dict, Optional
 
 import numpy as np
 
-REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from compile import PIPELINE, CompiledModel  # noqa: E402
+import env  # noqa: E402
+import timing  # noqa: E402
+import verify  # noqa: E402
+
+RESULTS = Path(__file__).resolve().parent / "results"
 
 
-def _run(cmd: list, cwd: Optional[Path] = None) -> Optional[str]:
-    """Run a command, return stripped stdout, or None on any failure (missing tool, non-zero exit)."""
-    try:
-        return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
-                              timeout=10, check=True).stdout.strip()
-    except Exception:
-        return None
+def sha256(path: str) -> str:
+    """Content hash: proves which exact .mlir / ref file produced a result."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:16]
 
 
-def _read(path: str) -> Optional[str]:
-    try:
-        return Path(path).read_text().strip()
-    except Exception:
-        return None
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--tag", required=True, help="result name, e.g. B0_resnet8, B1_resnet8, A_resnet8")
+    p.add_argument("--mlir", required=True, help="linalg-on-tensors .mlir (stock export or pass output)")
+    p.add_argument("--ref", required=True, help="*_ref.npz (full) or *_ref1k.npz (quick)")
+    p.add_argument("--n-verify", type=int, default=None, help="verify on the first N samples (default: all)")
+    p.add_argument("--rel-tol", type=float, default=1e-5)
+    p.add_argument("--max-flips", type=int, default=1)
+    p.add_argument("--warmup", type=int, default=20)
+    p.add_argument("--runs", type=int, default=200)
+    p.add_argument("--opt-level", type=int, default=3)
+    p.add_argument("--force", action="store_true", help="time even if verification fails (marked invalid)")
+    a = p.parse_args()
 
+    # 1. compile
+    t0 = time.perf_counter()
+    model = CompiledModel(a.mlir, opt_level=a.opt_level)
+    compile_s = time.perf_counter() - t0
+    print(f"[compile] {a.tag}: {compile_s:.2f}s")
 
-def _cpu_model() -> Optional[str]:
-    info = _read("/proc/cpuinfo")
-    if info:
-        for line in info.splitlines():
-            if line.startswith("model name"):
-                return line.split(":", 1)[1].strip()
-    return platform.processor() or None
+    # 2. verify (L3) -- a fast wrong model must never get a latency number
+    ver = verify.check(model, a.ref, n=a.n_verify, rel_tol=a.rel_tol, max_flips=a.max_flips)
+    print(f"[verify] n={ver['n']} rel {ver['rel_diff']:.2e} flips {ver['pred_flips']} "
+          f"top1 {ver['top1_compiled']:.2f} (ref {ver['top1_ref']:.2f}) -> {'PASS' if ver['pass'] else 'FAIL'}")
 
-
-def collect(pipeline: Optional[str] = None) -> Dict[str, object]:
-    """Snapshot of hardware, OS, scheduler, software and compiler settings."""
-    affinity = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
-    try:
-        import torch
-        torch_version = torch.__version__
-    except Exception:
-        torch_version = None
-
-    return {
-        "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-        "hostname": socket.gethostname(),
-        # hardware / OS
-        "cpu_model": _cpu_model(),
-        "logical_cpus": os.cpu_count(),
-        "cpu_affinity": affinity,                         # expect [0] when run under `taskset -c 0`
-        "cpu_governor": _read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),
-        "kernel": platform.release(),
-        # scheduler (Slurm)
-        "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
-        "slurm_nodelist": os.environ.get("SLURM_JOB_NODELIST"),
-        "slurm_cpus_on_node": os.environ.get("SLURM_CPUS_ON_NODE"),
-        # threading knobs that could affect numpy / runtime
-        "omp_num_threads": os.environ.get("OMP_NUM_THREADS"),
-        # software
-        "python": platform.python_version(),
-        "numpy": np.__version__,
-        "torch": torch_version,
-        "mlir_opt_version": _run(["mlir-opt", "--version"]),
-        "git_commit": _run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO),
-        "git_dirty": bool(_run(["git", "status", "--porcelain"], cwd=REPO)),
-        # compiler
-        "pipeline": pipeline,
+    result = {
+        "tag": a.tag,
+        "files": {"mlir": a.mlir, "mlir_sha256": sha256(a.mlir), "ref": a.ref, "ref_sha256": sha256(a.ref)},
+        "env": env.collect(PIPELINE),
+        "compile_seconds": compile_s,
+        "opt_level": a.opt_level,
+        "verify": ver,
+        "timing": None,
+        "valid": ver["pass"],
     }
+
+    # 3. timing (only for verified models unless --force)
+    if ver["pass"] or a.force:
+        x = verify.load_ref(a.ref)[0][:1].copy()                    # one fixed test image, [1,3,32,32]
+
+        model.set_input(x)                                          # kernel path must agree with call path
+        if not np.array_equal(np.array(model.run_prepared(), copy=True), model(x)):
+            raise RuntimeError("run_prepared and __call__ disagree; descriptor setup is broken")
+
+        e2e = timing.measure(model, x, warmup=a.warmup, runs=a.runs)               # incl. marshalling
+        kern = timing.measure(model.run_prepared, x, warmup=a.warmup, runs=a.runs)  # pre-built descriptors
+        result["timing"] = {
+            "end_to_end": e2e,
+            "kernel": kern,
+            "marshalling_us": (e2e["median_ms"] - kern["median_ms"]) * 1e3,
+        }
+        print(f"[timing] kernel median {kern['median_ms']:.3f} ms (IQR {kern['iqr_ms']:.3f}) | "
+              f"end-to-end {e2e['median_ms']:.3f} ms | marshalling "
+              f"{result['timing']['marshalling_us']:.1f} us | python floor {kern['call_overhead_us']:.2f} us")
+    else:
+        print("[timing] skipped: verification failed (use --force to time anyway; result marked invalid)")
+
+    # 4. save
+    RESULTS.mkdir(exist_ok=True)
+    out = RESULTS / f"{a.tag}.json"
+    out.write_text(json.dumps(result, indent=2))
+    print(f"[save] {out}")
+    sys.exit(0 if ver["pass"] else 1)
 
 
 if __name__ == "__main__":
-    import json
-    print(json.dumps(collect(), indent=2))
+    main()

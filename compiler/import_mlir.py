@@ -92,7 +92,7 @@ def main() -> None:
     ep = load_program(a.pt2)
     for stage in a.stages:
         module = import_stage(ep, stage)
-        write_views(module, Path(a.out), stage)
+        #write_views(module, Path(a.out), stage)
         print_histogram(stage, op_histogram(module))
 
 
