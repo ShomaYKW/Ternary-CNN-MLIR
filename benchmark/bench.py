@@ -55,6 +55,13 @@ def main() -> None:
     compile_s = time.perf_counter() - t0
     print(f"[compile] {a.tag}: {compile_s:.2f}s")
 
+    #memory usage 
+    mem = model.memory
+    kib = lambda b: b / 1024
+    print(f"[memory] activations peak {kib(mem['peak_as_compiled_bytes']):.1f} KiB as compiled "
+          f"(liveness bound {kib(mem['peak_liveness_bytes']):.1f} KiB, {mem['alloc_count']} buffers) | "
+          f"weights {kib(mem['weights_bytes']):.1f} KiB | io {kib(mem['io_bytes']):.1f} KiB")
+
     # 2. verify (L3) -- a fast wrong model must never get a latency number
     ver = verify.check(model, a.ref, n=a.n_verify, rel_tol=a.rel_tol, max_flips=a.max_flips)
     print(f"[verify] n={ver['n']} rel {ver['rel_diff']:.2e} flips {ver['pred_flips']} "

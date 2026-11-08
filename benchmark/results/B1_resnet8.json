@@ -1,0 +1,77 @@
+{
+  "tag": "B1_resnet8",
+  "files": {
+    "mlir": "compiler/ir/resnet8/T3/ternary.linalg-on-tensors.mlir",
+    "mlir_sha256": "841331fe38c6af87",
+    "ref": "runs/resnet8_qat/resnet8_ternary_folded_ref.npz",
+    "ref_sha256": "a500685036872ecb"
+  },
+  "env": {
+    "timestamp_utc": "2026-11-07T23:54:07+00:00",
+    "hostname": "compt314",
+    "cpu_model": "Intel(R) Xeon(R) Gold 6230 CPU @ 2.10GHz",
+    "logical_cpus": 40,
+    "cpu_affinity": [
+      0
+    ],
+    "cpu_governor": null,
+    "kernel": "4.18.0-553.el8_10.x86_64",
+    "slurm_job_id": "4205800",
+    "slurm_nodelist": "compt314",
+    "slurm_cpus_on_node": "40",
+    "omp_num_threads": null,
+    "python": "3.12.3",
+    "numpy": "2.1.2",
+    "torch": "2.15.0.dev20260917+cpu",
+    "mlir_opt_version": "LLVM (http://llvm.org/):\n  LLVM version 24.0.0git\n  Optimized build with assertions.",
+    "git_commit": "c4b5186",
+    "git_dirty": true,
+    "pipeline": "builtin.module(one-shot-bufferize{bufferize-function-boundaries=true function-boundary-type-conversion=identity-layout-map},buffer-results-to-out-params{hoist-static-allocs=true modify-public-functions=true},buffer-deallocation-pipeline,convert-linalg-to-loops,convert-scf-to-cf,expand-strided-metadata,lower-affine,finalize-memref-to-llvm,convert-math-to-llvm,convert-arith-to-llvm,convert-func-to-llvm,convert-cf-to-llvm,reconcile-unrealized-casts)"
+  },
+  "compile_seconds": 1.095160223543644,
+  "opt_level": 3,
+  "verify": {
+    "n": 10000,
+    "finite": true,
+    "max_abs_diff": 7.62939453125e-06,
+    "rel_diff": 3.1665082225114827e-07,
+    "worst_sample": 4713,
+    "pred_flips": 0,
+    "top1_compiled": 84.49,
+    "top1_ref": 84.49,
+    "rel_tol": 1e-05,
+    "max_flips": 1,
+    "seconds": 124.33174822479486,
+    "pass": true
+  },
+  "timing": {
+    "end_to_end": {
+      "median_ms": 12.345853,
+      "p25_ms": 12.2634525,
+      "p75_ms": 12.446365,
+      "iqr_ms": 0.18291250000000048,
+      "min_ms": 12.21095,
+      "max_ms": 16.067293,
+      "mean_ms": 12.420862655,
+      "std_ms": 0.33694039129507153,
+      "runs": 200,
+      "warmup": 20,
+      "call_overhead_us": 0.17
+    },
+    "kernel": {
+      "median_ms": 12.090613999999999,
+      "p25_ms": 12.07931625,
+      "p75_ms": 12.164344,
+      "iqr_ms": 0.08502775000000007,
+      "min_ms": 12.060632,
+      "max_ms": 12.493763,
+      "mean_ms": 12.129218759999999,
+      "std_ms": 0.07753664450911195,
+      "runs": 200,
+      "warmup": 20,
+      "call_overhead_us": 0.175
+    },
+    "marshalling_us": 255.23900000000134
+  },
+  "valid": true
+}

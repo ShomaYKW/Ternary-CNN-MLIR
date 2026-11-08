@@ -11,6 +11,8 @@ import ctypes
 import glob
 import os
 import time
+
+import memory
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -75,18 +77,21 @@ def _runtime_libs() -> List[str]:
     return []                                           # JIT will fail loudly if a symbol is missing
 
 
-def lower(module: ir.Module, dump_prefix: Optional[Path] = None) -> None:
-    """Lower `module` in place through STAGES. Optionally dump IR after each stage."""
+def lower(module: ir.Module, dump_prefix: Optional[Path] = None) -> dict:
+    """Lower `module` in place through STAGES. Returns the memory analysis taken after bufferization."""
     _main_func(module).attributes["llvm.emit_c_interface"] = ir.UnitAttr.get()
-
+    mem = None
     for name, pipe in STAGES:
         PassManager.parse(f"builtin.module({pipe})").run(module.operation)
-        module.operation.verify()                       # fail at the stage that broke the IR
+        module.operation.verify()
+        if name == "bufferize":
+            mem = memory.analyze(module)            # buffers are explicit only at this point
         if dump_prefix is not None:
             path = dump_prefix.with_name(f"{dump_prefix.name}.{name}.mlir")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(module.operation.get_asm(large_elements_limit=16))
             print(f"[lower] {name:9s} -> {path}")
+    return mem
 
 def _arg(arr: np.ndarray):
     """ctypes argument for invoke(): pointer to (pointer to memref descriptor of arr). No data copy."""
@@ -101,7 +106,7 @@ class CompiledModel:
         with self.ctx:
             self.module = ir.Module.parse(Path(mlir_path).read_text())
             self.in_shape, self.out_shape = _io_shapes(self.module)
-            lower(self.module, dump_prefix)
+            self.memory = lower(self.module, dump_prefix)
             self.engine = ExecutionEngine(self.module, opt_level=opt_level,
                                           shared_libs=_runtime_libs())
         # Pre-built buffers + descriptors for run_prepared (kernel-only timing).
