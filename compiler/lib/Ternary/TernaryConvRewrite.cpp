@@ -26,6 +26,7 @@
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/ADT/DenseMap.h"
 
 #include <vector>
 
@@ -71,7 +72,8 @@ static FailureOr<std::vector<float>> readF32(Attribute attr) {
 /// Decide whether `conv` can be rewritten; if so, return its filter data.
 ///   1. filter is a constant   2. its data is readable   3. every value is -1, +-0 or +1
 ///   4. static f32 shapes      5. dilation == 1 (any stride)
-static FailureOr<TernaryFilter> matchTernary(linalg::Conv2DNchwFchwOp conv) {
+static FailureOr<TernaryFilter> matchTernary(linalg::Conv2DNchwFchwOp conv,
+                                             bool requireTernary = true) {
   Value input = conv.getInputs()[0];
   Value filter = conv.getInputs()[1];
   Value init = conv.getOutputs()[0];
@@ -92,11 +94,11 @@ static FailureOr<TernaryFilter> matchTernary(linalg::Conv2DNchwFchwOp conv) {
   if (failed(vals))
     return failure();
 
-  int64_t nnz = 0; // cond 3: IEEE value comparison (-0.0 == 0.0, NaN fails)
+  int64_t nnz = 0;
   for (float x : *vals) {
     if (x == 0.0f)
       continue;
-    if (x != 1.0f && x != -1.0f)
+    if (requireTernary && x != 1.0f && x != -1.0f)
       return failure();
     ++nnz;
   }
@@ -123,21 +125,20 @@ static FailureOr<TernaryFilter> matchTernary(linalg::Conv2DNchwFchwOp conv) {
 /// One nonzero filter element of an output channel.
 struct Tap {
   int64_t c, i, j;
-  bool positive; // +1 -> add, -1 -> subtract
+  float w;         // the filter value (used in dense mode)
+  bool positive;   // +1 -> add, -1 -> subtract (used in ternary mode)
 };
 
-/// Per output channel, the nonzero taps in (c, i, j) lexicographic order -- the order
-/// the original conv's reduction loops visit them (required for bit-exactness).
-static std::vector<std::vector<Tap>> extractTaps(const TernaryFilter &tf) {
+static std::vector<std::vector<Tap>> extractTaps(const TernaryFilter &tf, bool skipZeros) {
   std::vector<std::vector<Tap>> taps(tf.F);
   for (int64_t f = 0; f < tf.F; ++f)
     for (int64_t c = 0; c < tf.C; ++c)
       for (int64_t i = 0; i < tf.KH; ++i)
         for (int64_t j = 0; j < tf.KW; ++j) {
           float w = tf.w[((f * tf.C + c) * tf.KH + i) * tf.KW + j];
-          if (w == 0.0f)
-            continue; // skips +0.0 and -0.0
-          taps[f].push_back({c, i, j, w > 0.0f});
+          if (skipZeros && w == 0.0f)
+            continue;
+          taps[f].push_back({c, i, j, w, w > 0.0f});
         }
   return taps;
 }
@@ -147,16 +148,18 @@ static std::vector<std::vector<Tap>> extractTaps(const TernaryFilter &tf) {
 //===----------------------------------------------------------------------===//
 
 struct TernaryConvRewrite : public OpRewritePattern<linalg::Conv2DNchwFchwOp> {
-  using OpRewritePattern::OpRewritePattern;
+  TernaryConvRewrite(MLIRContext *ctx, bool skipZeros)
+    : OpRewritePattern(ctx), skipZeros(skipZeros) {}
+  bool skipZeros;
 
   LogicalResult matchAndRewrite(linalg::Conv2DNchwFchwOp conv,
                                 PatternRewriter &rewriter) const override {
-    FailureOr<TernaryFilter> tf = matchTernary(conv);
+    FailureOr<TernaryFilter> tf = matchTernary(conv, /*requireTernary=*/skipZeros);
     if (failed(tf))
       return rewriter.notifyMatchFailure(conv,
                                          "filter is not a readable ternary constant");
 
-    std::vector<std::vector<Tap>> taps = extractTaps(*tf);
+    std::vector<std::vector<Tap>> taps = extractTaps(*tf, skipZeros);
 
     Location loc = conv.getLoc();
     Value input = conv.getInputs()[0]; // padded input [N,C,Hp,Wp]
@@ -218,9 +221,15 @@ struct TernaryConvRewrite : public OpRewritePattern<linalg::Conv2DNchwFchwOp> {
                     Value acc = args[0];
                     for (size_t t = 0; t < tapsF.size(); ++t) {
                       Value x = args[1 + t];
-                      acc = tapsF[t].positive
-                                ? b.create<arith::AddFOp>(l, acc, x).getResult()
-                                : b.create<arith::SubFOp>(l, acc, x).getResult();
+                      if (skipZeros) {                                     // Strategy A
+                        acc = tapsF[t].positive
+                                  ? b.create<arith::AddFOp>(l, acc, x).getResult()
+                                  : b.create<arith::SubFOp>(l, acc, x).getResult();
+                      } else {                                             // A-dense: acc + x*w
+                        Value w = b.create<arith::ConstantOp>(l, b.getF32FloatAttr(tapsF[t].w));
+                        Value p = b.create<arith::MulFOp>(l, x, w);
+                        acc = b.create<arith::AddFOp>(l, acc, p);
+                      }
                     }
                     b.create<linalg::YieldOp>(l, acc);
                   })
@@ -249,7 +258,7 @@ struct TernaryConvRewritePass
     if (report) { // --ternary-conv-rewrite=report=true
       int idx = 0, matched = 0;
       func.walk([&](linalg::Conv2DNchwFchwOp conv) {
-        FailureOr<TernaryFilter> tf = matchTernary(conv);
+        FailureOr<TernaryFilter> tf = matchTernary(conv, /*requireTernary=*/skipZeros);
         llvm::errs() << "[ternary] conv #" << idx++ << ": ";
         if (failed(tf)) {
           llvm::errs() << "not ternary (left dense)\n";
@@ -266,7 +275,7 @@ struct TernaryConvRewritePass
     }
 
     RewritePatternSet patterns(&getContext());
-    patterns.add<TernaryConvRewrite>(&getContext());
+    patterns.add<TernaryConvRewrite>(&getContext(), skipZeros);
     if (failed(applyPatternsGreedily(func, std::move(patterns))))
       signalPassFailure();
   }
