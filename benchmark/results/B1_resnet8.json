@@ -7,8 +7,8 @@
     "ref_sha256": "a500685036872ecb"
   },
   "env": {
-    "timestamp_utc": "2026-11-07T23:54:07+00:00",
-    "hostname": "compt314",
+    "timestamp_utc": "2026-11-11T03:34:52+00:00",
+    "hostname": "compt296",
     "cpu_model": "Intel(R) Xeon(R) Gold 6230 CPU @ 2.10GHz",
     "logical_cpus": 40,
     "cpu_affinity": [
@@ -16,19 +16,19 @@
     ],
     "cpu_governor": null,
     "kernel": "4.18.0-553.el8_10.x86_64",
-    "slurm_job_id": "4205800",
-    "slurm_nodelist": "compt314",
+    "slurm_job_id": "4222965",
+    "slurm_nodelist": "compt296",
     "slurm_cpus_on_node": "40",
     "omp_num_threads": null,
     "python": "3.12.3",
     "numpy": "2.1.2",
     "torch": "2.15.0.dev20260917+cpu",
     "mlir_opt_version": "LLVM (http://llvm.org/):\n  LLVM version 24.0.0git\n  Optimized build with assertions.",
-    "git_commit": "c4b5186",
+    "git_commit": "aa96f8e",
     "git_dirty": true,
     "pipeline": "builtin.module(one-shot-bufferize{bufferize-function-boundaries=true function-boundary-type-conversion=identity-layout-map},buffer-results-to-out-params{hoist-static-allocs=true modify-public-functions=true},buffer-deallocation-pipeline,convert-linalg-to-loops,convert-scf-to-cf,expand-strided-metadata,lower-affine,finalize-memref-to-llvm,convert-math-to-llvm,convert-arith-to-llvm,convert-func-to-llvm,convert-cf-to-llvm,reconcile-unrealized-casts)"
   },
-  "compile_seconds": 1.095160223543644,
+  "compile_seconds": 1.4124160930514336,
   "opt_level": 3,
   "verify": {
     "n": 10000,
@@ -41,37 +41,37 @@
     "top1_ref": 84.49,
     "rel_tol": 1e-05,
     "max_flips": 1,
-    "seconds": 124.33174822479486,
+    "seconds": 125.1992184445262,
     "pass": true
   },
   "timing": {
     "end_to_end": {
-      "median_ms": 12.345853,
-      "p25_ms": 12.2634525,
-      "p75_ms": 12.446365,
-      "iqr_ms": 0.18291250000000048,
-      "min_ms": 12.21095,
-      "max_ms": 16.067293,
-      "mean_ms": 12.420862655,
-      "std_ms": 0.33694039129507153,
+      "median_ms": 12.317431,
+      "p25_ms": 12.258052750000001,
+      "p75_ms": 12.45327975,
+      "iqr_ms": 0.19522699999999915,
+      "min_ms": 12.215823,
+      "max_ms": 13.517261,
+      "mean_ms": 12.38002931,
+      "std_ms": 0.17925099564129038,
       "runs": 200,
       "warmup": 20,
-      "call_overhead_us": 0.17
+      "call_overhead_us": 0.18
     },
     "kernel": {
-      "median_ms": 12.090613999999999,
-      "p25_ms": 12.07931625,
-      "p75_ms": 12.164344,
-      "iqr_ms": 0.08502775000000007,
-      "min_ms": 12.060632,
-      "max_ms": 12.493763,
-      "mean_ms": 12.129218759999999,
-      "std_ms": 0.07753664450911195,
+      "median_ms": 12.170141,
+      "p25_ms": 12.088585250000001,
+      "p75_ms": 12.299054,
+      "iqr_ms": 0.21046874999999865,
+      "min_ms": 12.062481,
+      "max_ms": 13.194183,
+      "mean_ms": 12.231020414999998,
+      "std_ms": 0.18998871543034548,
       "runs": 200,
       "warmup": 20,
-      "call_overhead_us": 0.175
+      "call_overhead_us": 0.182
     },
-    "marshalling_us": 255.23900000000134
+    "marshalling_us": 147.2899999999999
   },
   "valid": true
 }
