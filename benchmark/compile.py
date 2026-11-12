@@ -89,7 +89,7 @@ def lower(module: ir.Module, dump_prefix: Optional[Path] = None) -> dict:
         if dump_prefix is not None:
             path = dump_prefix.with_name(f"{dump_prefix.name}.{name}.mlir")
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(module.operation.get_asm(large_elements_limit=16))
+            path.write_text(module.operation.get_asm())     # full IR: dumps must be re-usable
             print(f"[lower] {name:9s} -> {path}")
     return mem
 

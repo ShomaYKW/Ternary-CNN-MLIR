@@ -47,11 +47,9 @@ which no human can read.
 def write_views(module, out_prefix: Path, stage: str) -> Path:
     out_prefix.parent.mkdir(parents=True, exist_ok=True)
     full = out_prefix.with_name(f"{out_prefix.name}.{stage}.mlir")
-    view = out_prefix.with_name(f"{out_prefix.name}.{stage}.view.mlir")
 
     full.write_text(module.operation.get_asm())                          # everything, re-parsable
-    view.write_text(module.operation.get_asm(large_elements_limit=16))   # weights elided, human-readable
-    print(f"[write] {stage:18s} -> {full}  ({full.stat().st_size / 1e6:.2f} MB), view: {view.name}")
+    print(f"[write] {stage:18s} -> {full}  ({full.stat().st_size / 1e6:.2f} MB)")
     return full
 
 """
@@ -92,7 +90,7 @@ def main() -> None:
     ep = load_program(a.pt2)
     for stage in a.stages:
         module = import_stage(ep, stage)
-        #write_views(module, Path(a.out), stage)
+        write_views(module, Path(a.out), stage)
         print_histogram(stage, op_histogram(module))
 
 
