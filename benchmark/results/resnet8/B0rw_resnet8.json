@@ -1,10 +1,27 @@
 {
   "tag": "B0rw_resnet8",
+  "model": "resnet8",
   "files": {
-    "mlir": "compiler/ir/resnet8/FP32/fp32_dense_rewrite.linalg-on-tensors.mlir",
+    "mlir": "compiler/ir/resnet8/FP32/fp32_rw.linalg-on-tensors.mlir",
     "mlir_sha256": "b6b8e71f1395638d",
     "ref": "runs/resnet8_fp32/resnet8_fp32_ref.npz",
-    "ref_sha256": "abee9aecf998a13c"
+    "ref_sha256": "abee9aecf998a13c",
+    "renamed_from": "compiler/ir/resnet8/FP32/fp32_dense_rewrite.linalg-on-tensors.mlir",
+    "provenance": {
+      "variant": "rw",
+      "base": "fp32",
+      "options": "strategy=unrolled skip-zeros=false restructure-dense=false chain-slices=true",
+      "post": "cse",
+      "source": "compiler/ir/resnet8/FP32/fp32.linalg-on-tensors.mlir",
+      "source_sha256": "102a140a4c8ab9b37eb8acdbc2d2bf2f9cf74e3fcc798e5919b6260382cccc28",
+      "ternary_opt_sha256": "1bc3262e3a3d26a7f9563969004c3efc06be437765721e2d4c61845eeb9d31bc",
+      "cmd": "compiler/build/bin/ternary-opt compiler/ir/resnet8/FP32/fp32.linalg-on-tensors.mlir '--pass-pipeline=builtin.module(func.func(ternary-conv-rewrite{strategy=unrolled skip-zeros=false restructure-dense=false chain-slices=true report=true}),cse)' -o compiler/ir/resnet8/FP32/fp32_rw.linalg-on-tensors.mlir",
+      "sha256": "b6b8e71f1395638dfb0ffb05ae9c7a670a8c56927d7288fca27d28f500e4849b",
+      "report": "compiler/ir/resnet8/FP32/fp32_rw.report.txt",
+      "generated_utc": "2026-11-13T05:19:28+00:00",
+      "git_commit": "52c0407",
+      "git_dirty": false
+    }
   },
   "env": {
     "timestamp_utc": "2026-11-11T04:00:02+00:00",
@@ -42,7 +59,8 @@
     "rel_tol": 1e-05,
     "max_flips": 1,
     "seconds": 138.5246071368456,
-    "pass": true
+    "pass": true,
+    "n_total": 10000
   },
   "timing": {
     "end_to_end": {

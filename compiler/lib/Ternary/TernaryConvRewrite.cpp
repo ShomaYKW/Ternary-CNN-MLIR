@@ -51,6 +51,7 @@ struct ConstConv {
   int64_t F, C, KH, KW;
   int64_t strideH, strideW;
   int64_t nnz = 0;
+  int64_t inputElems = 0;                 // strategy B indexes the flattened input with int32
   bool ternary = true;
   bool depthwise = false;
 };
@@ -121,6 +122,7 @@ static FailureOr<ConstConv> matchConv(ConvOp conv, bool depthwise) {
   auto strides = llvm::to_vector(conv.getStrides().template getValues<int64_t>());
   cc.strideH = strides[0];
   cc.strideW = strides[1];
+  cc.inputElems = cast<RankedTensorType>(input.getType()).getNumElements();
   cc.w = std::move(*vals);
   return cc;
 }
@@ -131,12 +133,19 @@ static FailureOr<ConstConv> matchConv(ConvOp conv, bool depthwise) {
 
 enum class Emit { None, AddSub, Dense };
 
-static Emit decide(const ConstConv &cc, bool skipZeros, bool restructureDense) {
+static bool tableFits(const ConstConv &cc) { return cc.inputElems <= INT32_MAX; }
+
+/// Single source of truth for what a conv becomes; the report and the rewrite both call it.
+static Emit decide(const ConstConv &cc, bool skipZeros, bool restructureDense, bool table) {
   if (!skipZeros)
     return Emit::Dense;
   if (cc.ternary)
-    return Emit::AddSub;
+    return (table && !tableFits(cc)) ? Emit::None : Emit::AddSub;
   return restructureDense ? Emit::Dense : Emit::None;
+}
+
+static const char *noneReason(const ConstConv &cc) {
+  return cc.ternary ? "input too large for int32 tap tables" : "non-ternary filter, restructure-dense off";
 }
 
 static const char *emitName(Emit e, bool table) {
@@ -274,7 +283,7 @@ static FailureOr<Value> emitTable(PatternRewriter &rewriter, Location loc, Value
   int64_t Cin = inType.getDimSize(1), Hp = inType.getDimSize(2), Wp = inType.getDimSize(3);
   int64_t chanStride = Hp * Wp;
   int64_t batchStride = Cin * Hp * Wp;
-  if (inType.getNumElements() > INT32_MAX)
+  if (!tableFits(cc))                     // decide() already excludes this; keep the guard
     return failure();
 
   std::vector<int32_t> offs;
@@ -373,9 +382,9 @@ struct ConvRewrite : public OpRewritePattern<ConvOp> {
     FailureOr<ConstConv> cc = matchConv(conv, Depthwise);
     if (failed(cc))
       return rewriter.notifyMatchFailure(conv, "filter is not a readable f32 constant");
-    Emit e = decide(*cc, skipZeros, restructureDense);
+    Emit e = decide(*cc, skipZeros, restructureDense, table);
     if (e == Emit::None)
-      return rewriter.notifyMatchFailure(conv, "non-ternary filter, restructure-dense off");
+      return rewriter.notifyMatchFailure(conv, noneReason(*cc));
 
     bool addSub = (e == Emit::AddSub);
     std::vector<std::vector<Tap>> taps = extractTaps(*cc, /*skipZeros=*/addSub);
@@ -416,11 +425,15 @@ struct TernaryConvRewritePass
       return;
     }
     int64_t total = cc->F * cc->C * cc->KH * cc->KW;
+    Emit e = decide(*cc, skipZeros, restructureDense, table);
     llvm::errs() << "F=" << cc->F << " C=" << cc->C << " K=" << cc->KH << "x" << cc->KW
                  << " s=" << cc->strideH << " " << (cc->ternary ? "ternary" : "non-ternary")
                  << " nnz=" << cc->nnz << "/" << total << " ("
                  << llvm::format("%.1f", 100.0 * (total - cc->nnz) / total) << "% zero) -> "
-                 << emitName(decide(*cc, skipZeros, restructureDense), table) << "\n";
+                 << emitName(e, table);
+    if (e == Emit::None)
+      llvm::errs() << " (" << noneReason(*cc) << ")";
+    llvm::errs() << "\n";
   }
 
   void runOnOperation() override {

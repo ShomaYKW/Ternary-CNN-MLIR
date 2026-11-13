@@ -1,7 +1,7 @@
 # Ternary CNNs for CIFAR-10 
-Ternary-weight CNNs co-designed with a custom MLIR lowering. This repository is **Phase 1, the PyTorch
-side**: FP32 training, ternary quantization-aware training (QAT), evaluation, and `torch.export` of the
-trained ternary models. The MLIR lowering comes later.
+Ternary-weight CNNs co-designed with a custom MLIR lowering. The repository has two parts: the PyTorch
+side (FP32 training, ternary QAT, evaluation, `torch.export`) and the compiler side (`compiler/`: the
+`ternary-opt` conv-rewrite pass; `benchmark/`: lowering, verification and timing).
 
 Every weight in a ternarized layer is `-α`, `0` or `+α` (one FP32 `α` per output channel, TWN-style).
 Activations, BatchNorm and biases stay FP32. For the full design, the accuracy-retention measures and
@@ -33,6 +33,18 @@ train/train.py          one training run (FP32 or QAT), configured by YAML and/o
 train/eval.py           test accuracy, size, per-layer sparsity / alpha stats, value check -> eval.json
 train/export.py         freeze ternary weights, check outputs, torch.export -> .pt2
 train/QAT_design.md     design document
+compiler/               ternary-opt (TernaryConvRewrite pass), import_mlir.py, gen_variants.py
+benchmark/              compile/verify/time one variant (bench.py), L2 bit-exactness (compare.py), grid (run_all.sh)
+```
+
+## Compiler and benchmarks
+
+Use the MLIR environment instead of `~/myenv`: `source ~/mlir_env.sh`.
+
+```bash
+cmake -G Ninja -S compiler -B compiler/build && ninja -C compiler/build ternary-opt
+python compiler/gen_variants.py                 # IR variants + compiler/ir/<model>/manifest.json
+sbatch benchmark/run_all.sh                     # all models x variants on one node -> benchmark/results/<model>/
 ```
 
 ## Setup

@@ -1,10 +1,21 @@
 {
   "tag": "B1_mnv3",
+  "model": "mobilenetv3",
   "files": {
     "mlir": "compiler/ir/mobilenetv3/T3/ternary.linalg-on-tensors.mlir",
     "mlir_sha256": "13135f7b5ab819fb",
     "ref": "runs/mobilenetv3_small_qat/mobilenetv3_small_ternary_folded_ref.npz",
-    "ref_sha256": "c3fb09e262cbb76c"
+    "ref_sha256": "c3fb09e262cbb76c",
+    "provenance": {
+      "variant": "stock",
+      "base": "ternary",
+      "sha256": "13135f7b5ab819fb4f4dab49806b78df8a0a492e6e1e7965512b19926ca41234",
+      "source": "runs/mobilenetv3_small_qat/mobilenetv3_small_ternary_folded.pt2",
+      "source_sha256": "4521be2134cda7ea4a07f9c8fa069f71f0ebb59a2fbcedc13719f04cab1d5954",
+      "cmd": "python compiler/import_mlir.py --pt2 runs/mobilenetv3_small_qat/mobilenetv3_small_ternary_folded.pt2 --out compiler/ir/mobilenetv3/T3/ternary --stages linalg-on-tensors",
+      "generated_utc": null,
+      "note": "registered, not regenerated (re-run with --import to regenerate)"
+    }
   },
   "env": {
     "timestamp_utc": "2026-11-12T03:12:53+00:00",
@@ -42,7 +53,8 @@
     "rel_tol": 1e-05,
     "max_flips": 1,
     "seconds": 42.25954405218363,
-    "pass": true
+    "pass": true,
+    "n_total": 10000
   },
   "timing": {
     "end_to_end": {

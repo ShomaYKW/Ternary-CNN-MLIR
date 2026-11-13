@@ -1,10 +1,27 @@
 {
   "tag": "Bhybrid_resnet8",
+  "model": "resnet8",
   "files": {
-    "mlir": "compiler/ir/resnet8/T3/ternary_B.linalg-on-tensors.mlir",
+    "mlir": "compiler/ir/resnet8/T3/ternary_Bhybrid.linalg-on-tensors.mlir",
     "mlir_sha256": "c16595ad60cb9ab4",
     "ref": "runs/resnet8_qat/resnet8_ternary_folded_ref.npz",
-    "ref_sha256": "a500685036872ecb"
+    "ref_sha256": "a500685036872ecb",
+    "renamed_from": "compiler/ir/resnet8/T3/ternary_B.linalg-on-tensors.mlir",
+    "provenance": {
+      "variant": "Bhybrid",
+      "base": "ternary",
+      "options": "strategy=table skip-zeros=true restructure-dense=true chain-slices=false",
+      "post": "cse",
+      "source": "compiler/ir/resnet8/T3/ternary.linalg-on-tensors.mlir",
+      "source_sha256": "841331fe38c6af870785d78995da8a42089bd344331376a11077f4254b9ee21e",
+      "ternary_opt_sha256": "1bc3262e3a3d26a7f9563969004c3efc06be437765721e2d4c61845eeb9d31bc",
+      "cmd": "compiler/build/bin/ternary-opt compiler/ir/resnet8/T3/ternary.linalg-on-tensors.mlir '--pass-pipeline=builtin.module(func.func(ternary-conv-rewrite{strategy=table skip-zeros=true restructure-dense=true chain-slices=false report=true}),cse)' -o compiler/ir/resnet8/T3/ternary_Bhybrid.linalg-on-tensors.mlir",
+      "sha256": "c16595ad60cb9ab46caa3bdce217361d1a638fcbe5c74b6b9a45b0dfdb844c67",
+      "report": "compiler/ir/resnet8/T3/ternary_Bhybrid.report.txt",
+      "generated_utc": "2026-11-13T05:19:25+00:00",
+      "git_commit": "52c0407",
+      "git_dirty": false
+    }
   },
   "env": {
     "timestamp_utc": "2026-11-12T03:49:08+00:00",
@@ -42,7 +59,8 @@
     "rel_tol": 1e-05,
     "max_flips": 1,
     "seconds": 74.60320786386728,
-    "pass": true
+    "pass": true,
+    "n_total": 10000
   },
   "timing": {
     "end_to_end": {

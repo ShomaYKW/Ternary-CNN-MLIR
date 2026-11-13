@@ -34,6 +34,7 @@ def run_all(run: Callable[[np.ndarray], np.ndarray], inputs: np.ndarray,
 def check(run: Callable[[np.ndarray], np.ndarray], ref_path: str, n: Optional[int] = None,
           rel_tol: float = 1e-5, max_flips: int = 1) -> Dict[str, object]:
     inputs, ref_logits, labels = load_ref(ref_path)
+    n_total = len(inputs)
     if n is not None:
         inputs, ref_logits, labels = inputs[:n], ref_logits[:n], labels[:n]
 
@@ -53,6 +54,7 @@ def check(run: Callable[[np.ndarray], np.ndarray], ref_path: str, n: Optional[in
 
     return {
         "n": int(len(inputs)),
+        "n_total": int(n_total),                                 # n < n_total: verified on a subset
         "finite": finite,
         "max_abs_diff": max_abs,
         "rel_diff": rel,

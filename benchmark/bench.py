@@ -1,10 +1,11 @@
 """Benchmark one compiled model variant end to end.
 
   compile (fixed PIPELINE) -> L3 verify vs ref.npz -> latency (end-to-end and kernel-only)
-  -> results/<tag>.json (with environment record and file hashes)
+  -> results/<model>/<tag>.json (environment record, file hashes, and the IR's manifest entry
+     from compiler/ir/<model>/manifest.json, i.e. the exact ternary-opt command that made it)
 
-Usage (pin to one core):
-  taskset -c 0 python benchmark/bench.py --tag B0_resnet8 \
+Usage (pin to one core; benchmark/run_all.sh runs the whole grid):
+  taskset -c 0 python benchmark/bench.py --model resnet8 --tag B0_resnet8 \
       --mlir compiler/ir/resnet8/FP32/fp32.linalg-on-tensors.mlir \
       --ref runs/resnet8_fp32/resnet8_fp32_ref.npz
 """
@@ -23,7 +24,9 @@ import env  # noqa: E402
 import timing  # noqa: E402
 import verify  # noqa: E402
 
+REPO = Path(__file__).resolve().parents[1]
 RESULTS = Path(__file__).resolve().parent / "results"
+MODELS = ["resnet8", "mobilenetv3", "resnet18"]          # = results/ and compiler/ir/ subfolders
 
 
 def sha256(path: str) -> str:
@@ -35,8 +38,26 @@ def sha256(path: str) -> str:
     return h.hexdigest()[:16]
 
 
+def provenance(model: str, mlir: str, digest: str):
+    """Manifest entry (compiler/gen_variants.py) for this IR file, or None with a warning."""
+    manifest = REPO / "compiler" / "ir" / model / "manifest.json"
+    try:
+        key = str(Path(mlir).resolve().relative_to(REPO))
+        entry = json.loads(manifest.read_text()).get(key)
+    except (OSError, ValueError):
+        entry = None
+    if entry is None:
+        print(f"[warn] {mlir} has no entry in {manifest.relative_to(REPO)}; run compiler/gen_variants.py")
+        return None
+    if not entry["sha256"].startswith(digest):
+        print(f"[warn] {mlir} changed since its manifest entry (sha {digest} vs {entry['sha256'][:16]})")
+        return {**entry, "stale": True}
+    return entry
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
+    p.add_argument("--model", required=True, choices=MODELS, help="result subfolder and IR manifest")
     p.add_argument("--tag", required=True, help="result name, e.g. B0_resnet8, B1_resnet8, A_resnet8")
     p.add_argument("--mlir", required=True, help="linalg-on-tensors .mlir (stock export or pass output)")
     p.add_argument("--ref", required=True, help="*_ref.npz (full) or *_ref1k.npz (quick)")
@@ -64,12 +85,17 @@ def main() -> None:
 
     # 2. verify (L3) -- a fast wrong model must never get a latency number
     ver = verify.check(model, a.ref, n=a.n_verify, rel_tol=a.rel_tol, max_flips=a.max_flips)
+    if ver["n"] < ver["n_total"]:
+        print(f"[verify] NOTE: subset, {ver['n']} of {ver['n_total']} reference samples")
     print(f"[verify] n={ver['n']} rel {ver['rel_diff']:.2e} flips {ver['pred_flips']} "
           f"top1 {ver['top1_compiled']:.2f} (ref {ver['top1_ref']:.2f}) -> {'PASS' if ver['pass'] else 'FAIL'}")
 
+    mlir_sha = sha256(a.mlir)
     result = {
         "tag": a.tag,
-        "files": {"mlir": a.mlir, "mlir_sha256": sha256(a.mlir), "ref": a.ref, "ref_sha256": sha256(a.ref)},
+        "model": a.model,
+        "files": {"mlir": a.mlir, "mlir_sha256": mlir_sha, "ref": a.ref, "ref_sha256": sha256(a.ref),
+                  "provenance": provenance(a.model, a.mlir, mlir_sha)},
         "env": env.collect(PIPELINE),
         "compile_seconds": compile_s,
         "opt_level": a.opt_level,
@@ -100,8 +126,8 @@ def main() -> None:
         print("[timing] skipped: verification failed (use --force to time anyway; result marked invalid)")
 
     # 4. save
-    RESULTS.mkdir(exist_ok=True)
-    out = RESULTS / f"{a.tag}.json"
+    out = RESULTS / a.model / f"{a.tag}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2))
     print(f"[save] {out}")
     sys.exit(0 if ver["pass"] else 1)
