@@ -37,6 +37,8 @@ STAGES: List[Tuple[str, str]] = [
         "convert-scf-to-cf",            # loops -> branches
         "expand-strided-metadata",      # subview/expand_shape -> explicit offset/size/stride math
         "lower-affine",                 # affine.apply produced above -> arith
+        "convert-vector-to-llvm",       # vector.transfer/shuffle (strategy B2); no-op without vector ops
+        "convert-ub-to-llvm",           # ub.poison left by convert-vector-to-llvm
         "finalize-memref-to-llvm",      # memref -> descriptors, load/store -> getelementptr
         "convert-math-to-llvm",         # rsqrt, ...
         "convert-arith-to-llvm",

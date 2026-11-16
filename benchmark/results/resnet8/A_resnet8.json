@@ -1,0 +1,94 @@
+{
+  "tag": "A_resnet8",
+  "model": "resnet8",
+  "files": {
+    "mlir": "compiler/ir/resnet8/T3/ternary_A.linalg-on-tensors.mlir",
+    "mlir_sha256": "29b1cc552d6864ac",
+    "ref": "runs/resnet8_qat/resnet8_ternary_folded_ref.npz",
+    "ref_sha256": "a500685036872ecb",
+    "provenance": {
+      "variant": "A",
+      "base": "ternary",
+      "options": "strategy=unrolled skip-zeros=true restructure-dense=true chain-slices=true",
+      "post": "cse",
+      "source": "compiler/ir/resnet8/T3/ternary.linalg-on-tensors.mlir",
+      "source_sha256": "841331fe38c6af870785d78995da8a42089bd344331376a11077f4254b9ee21e",
+      "ternary_opt_sha256": "1bc3262e3a3d26a7f9563969004c3efc06be437765721e2d4c61845eeb9d31bc",
+      "cmd": "compiler/build/bin/ternary-opt compiler/ir/resnet8/T3/ternary.linalg-on-tensors.mlir '--pass-pipeline=builtin.module(func.func(ternary-conv-rewrite{strategy=unrolled skip-zeros=true restructure-dense=true chain-slices=true report=true}),cse)' -o compiler/ir/resnet8/T3/ternary_A.linalg-on-tensors.mlir",
+      "sha256": "29b1cc552d6864ac3325a87b319a718ac47a50072eddadaa69482076608bfd72",
+      "report": "compiler/ir/resnet8/T3/ternary_A.report.txt",
+      "generated_utc": "2026-11-13T05:19:23+00:00",
+      "git_commit": "52c0407",
+      "git_dirty": false
+    }
+  },
+  "env": {
+    "timestamp_utc": "2026-11-16T19:52:08+00:00",
+    "hostname": "compt267",
+    "cpu_model": "Intel(R) Xeon(R) CPU E5-2650 v4 @ 2.20GHz",
+    "logical_cpus": 24,
+    "cpu_affinity": [
+      0
+    ],
+    "cpu_governor": "performance",
+    "kernel": "4.18.0-553.el8_10.x86_64",
+    "slurm_job_id": "4260392",
+    "slurm_nodelist": "compt267",
+    "slurm_cpus_on_node": "24",
+    "omp_num_threads": null,
+    "python": "3.12.3",
+    "numpy": "2.1.2",
+    "torch": "2.15.0.dev20260917+cpu",
+    "mlir_opt_version": "LLVM (http://llvm.org/):\n  LLVM version 24.0.0git\n  Optimized build with assertions.",
+    "git_commit": "52eca63",
+    "git_dirty": true,
+    "pipeline": "builtin.module(one-shot-bufferize{bufferize-function-boundaries=true function-boundary-type-conversion=identity-layout-map},buffer-results-to-out-params{hoist-static-allocs=true modify-public-functions=true},buffer-deallocation-pipeline,convert-linalg-to-loops,convert-scf-to-cf,expand-strided-metadata,lower-affine,convert-vector-to-llvm,convert-ub-to-llvm,finalize-memref-to-llvm,convert-math-to-llvm,convert-arith-to-llvm,convert-func-to-llvm,convert-cf-to-llvm,reconcile-unrealized-casts)"
+  },
+  "compile_seconds": 39.24954802915454,
+  "opt_level": 3,
+  "verify": {
+    "n": 10000,
+    "n_total": 10000,
+    "finite": true,
+    "max_abs_diff": 7.62939453125e-06,
+    "rel_diff": 3.1665082225114827e-07,
+    "worst_sample": 4713,
+    "pred_flips": 0,
+    "top1_compiled": 84.49,
+    "top1_ref": 84.49,
+    "rel_tol": 1e-05,
+    "max_flips": 1,
+    "seconds": 40.89956319890916,
+    "pass": true
+  },
+  "timing": {
+    "end_to_end": {
+      "median_ms": 2.8311624999999996,
+      "p25_ms": 2.8243335,
+      "p75_ms": 2.842129,
+      "iqr_ms": 0.017795500000000075,
+      "min_ms": 2.813624,
+      "max_ms": 3.102537,
+      "mean_ms": 2.84473887,
+      "std_ms": 0.03918855899408779,
+      "runs": 200,
+      "warmup": 20,
+      "call_overhead_us": 0.219
+    },
+    "kernel": {
+      "median_ms": 2.6122725,
+      "p25_ms": 2.609279,
+      "p75_ms": 2.6170952499999998,
+      "iqr_ms": 0.007816249999999858,
+      "min_ms": 2.607088,
+      "max_ms": 2.796208,
+      "mean_ms": 2.6233457299999996,
+      "std_ms": 0.02867551769484031,
+      "runs": 200,
+      "warmup": 20,
+      "call_overhead_us": 0.219
+    },
+    "marshalling_us": 218.8899999999996
+  },
+  "valid": true
+}

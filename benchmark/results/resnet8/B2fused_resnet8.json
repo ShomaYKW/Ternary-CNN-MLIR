@@ -1,0 +1,94 @@
+{
+  "tag": "B2fused_resnet8",
+  "model": "resnet8",
+  "files": {
+    "mlir": "compiler/ir/resnet8/T3/ternary_B2fused.linalg-on-tensors.mlir",
+    "mlir_sha256": "2e55cf0be78fee58",
+    "ref": "runs/resnet8_qat/resnet8_ternary_folded_ref.npz",
+    "ref_sha256": "a500685036872ecb",
+    "provenance": {
+      "variant": "B2fused",
+      "base": "ternary",
+      "options": "strategy=table-tm skip-zeros=true restructure-dense=true chain-slices=false fuse-epilogue=true",
+      "post": "cse",
+      "source": "compiler/ir/resnet8/T3/ternary.linalg-on-tensors.mlir",
+      "source_sha256": "841331fe38c6af870785d78995da8a42089bd344331376a11077f4254b9ee21e",
+      "ternary_opt_sha256": "04f9051b310223f73cf42232cd9b28616965bfd96c20790ebe4c53fe1ca33ba0",
+      "cmd": "compiler/build/bin/ternary-opt compiler/ir/resnet8/T3/ternary.linalg-on-tensors.mlir '--pass-pipeline=builtin.module(func.func(ternary-conv-rewrite{strategy=table-tm skip-zeros=true restructure-dense=true chain-slices=false fuse-epilogue=true report=true}),cse)' -o compiler/ir/resnet8/T3/ternary_B2fused.linalg-on-tensors.mlir",
+      "sha256": "2e55cf0be78fee585c3050890095c5e2e24552f7425ae487d5d4a0b898ddbcc0",
+      "report": "compiler/ir/resnet8/T3/ternary_B2fused.report.txt",
+      "generated_utc": "2026-11-16T18:05:01+00:00",
+      "git_commit": "52eca63",
+      "git_dirty": true
+    }
+  },
+  "env": {
+    "timestamp_utc": "2026-11-16T20:15:16+00:00",
+    "hostname": "compt267",
+    "cpu_model": "Intel(R) Xeon(R) CPU E5-2650 v4 @ 2.20GHz",
+    "logical_cpus": 24,
+    "cpu_affinity": [
+      0
+    ],
+    "cpu_governor": "performance",
+    "kernel": "4.18.0-553.el8_10.x86_64",
+    "slurm_job_id": "4260392",
+    "slurm_nodelist": "compt267",
+    "slurm_cpus_on_node": "24",
+    "omp_num_threads": null,
+    "python": "3.12.3",
+    "numpy": "2.1.2",
+    "torch": "2.15.0.dev20260917+cpu",
+    "mlir_opt_version": "LLVM (http://llvm.org/):\n  LLVM version 24.0.0git\n  Optimized build with assertions.",
+    "git_commit": "52eca63",
+    "git_dirty": true,
+    "pipeline": "builtin.module(one-shot-bufferize{bufferize-function-boundaries=true function-boundary-type-conversion=identity-layout-map},buffer-results-to-out-params{hoist-static-allocs=true modify-public-functions=true},buffer-deallocation-pipeline,convert-linalg-to-loops,convert-scf-to-cf,expand-strided-metadata,lower-affine,convert-vector-to-llvm,convert-ub-to-llvm,finalize-memref-to-llvm,convert-math-to-llvm,convert-arith-to-llvm,convert-func-to-llvm,convert-cf-to-llvm,reconcile-unrealized-casts)"
+  },
+  "compile_seconds": 2.646958442404866,
+  "opt_level": 3,
+  "verify": {
+    "n": 10000,
+    "n_total": 10000,
+    "finite": true,
+    "max_abs_diff": 7.62939453125e-06,
+    "rel_diff": 3.1665082225114827e-07,
+    "worst_sample": 4713,
+    "pred_flips": 0,
+    "top1_compiled": 84.49,
+    "top1_ref": 84.49,
+    "rel_tol": 1e-05,
+    "max_flips": 1,
+    "seconds": 18.060927648097277,
+    "pass": true
+  },
+  "timing": {
+    "end_to_end": {
+      "median_ms": 1.6768480000000001,
+      "p25_ms": 1.67278975,
+      "p75_ms": 1.6815242499999998,
+      "iqr_ms": 0.008734499999999867,
+      "min_ms": 1.655082,
+      "max_ms": 1.857007,
+      "mean_ms": 1.679774675,
+      "std_ms": 0.019101812471840864,
+      "runs": 200,
+      "warmup": 20,
+      "call_overhead_us": 0.224
+    },
+    "kernel": {
+      "median_ms": 1.4983265000000001,
+      "p25_ms": 1.49543075,
+      "p75_ms": 1.49970525,
+      "iqr_ms": 0.004274500000000181,
+      "min_ms": 1.493969,
+      "max_ms": 1.612892,
+      "mean_ms": 1.50093297,
+      "std_ms": 0.015850010765898554,
+      "runs": 200,
+      "warmup": 20,
+      "call_overhead_us": 0.224
+    },
+    "marshalling_us": 178.5215
+  },
+  "valid": true
+}

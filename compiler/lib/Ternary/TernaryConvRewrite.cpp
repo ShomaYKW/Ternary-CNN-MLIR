@@ -8,6 +8,8 @@
 //                          out = init + sum_P view - sum_N view
 //   strategy=table    (B): one generic per conv over (n,f,h,w); body loops over the channel's
 //                          taps from int32 tables (CSR) and gathers from the flattened input
+//   strategy=table-tm (B2): tap-major table (TableTM.cpp): per channel, a runtime loop over its
+//                          taps; each tap adds one strided input slice to the whole channel
 // Non-ternary constant filters: dense restructure (acc + x*w) if restructure-dense, else stock.
 // All variants sum taps from the init in the original reduction order -> bit-identical results.
 // fuse-epilogue: the per-channel scale/bias (+ ReLU) chain after the conv is emitted inside the
@@ -17,12 +19,14 @@
 
 #include "Ternary/Passes.h"
 #include "EpilogueFusion.h"
+#include "TableTM.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
+#include "mlir/Dialect/Vector/IR/VectorOps.h"
 #include "mlir/IR/AffineMap.h"
 #include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/Matchers.h"
@@ -55,6 +59,7 @@ struct ConstConv {
   int64_t strideH, strideW;
   int64_t nnz = 0;
   int64_t inputElems = 0;                 // strategy B indexes the flattened input with int32
+  int64_t inC = 0;                        // input channels (strategy B2 packs c into the tap word)
   bool ternary = true;
   bool depthwise = false;
 };
@@ -126,6 +131,7 @@ static FailureOr<ConstConv> matchConv(ConvOp conv, bool depthwise) {
   cc.strideH = strides[0];
   cc.strideW = strides[1];
   cc.inputElems = cast<RankedTensorType>(input.getType()).getNumElements();
+  cc.inC = cast<RankedTensorType>(input.getType()).getDimSize(1);
   cc.w = std::move(*vals);
   return cc;
 }
@@ -136,24 +142,37 @@ static FailureOr<ConstConv> matchConv(ConvOp conv, bool depthwise) {
 
 enum class Emit { None, AddSub, Dense };
 
+enum class Strategy { Unrolled, Table, TableTM };
+
 static bool tableFits(const ConstConv &cc) { return cc.inputElems <= INT32_MAX; }
 
+/// Can this ternary conv be encoded in the strategy's int32 tables? (Unrolled has none.)
+static bool strategyFits(const ConstConv &cc, Strategy s) {
+  if (s == Strategy::Table)
+    return tableFits(cc);
+  if (s == Strategy::TableTM)
+    return ternary::tableTMFits(cc.inC, cc.KH, cc.KW);
+  return true;
+}
+
 /// Single source of truth for what a conv becomes; the report and the rewrite both call it.
-static Emit decide(const ConstConv &cc, bool skipZeros, bool restructureDense, bool table) {
+static Emit decide(const ConstConv &cc, bool skipZeros, bool restructureDense, Strategy s) {
   if (!skipZeros)
     return Emit::Dense;
   if (cc.ternary)
-    return (table && !tableFits(cc)) ? Emit::None : Emit::AddSub;
+    return strategyFits(cc, s) ? Emit::AddSub : Emit::None;
   return restructureDense ? Emit::Dense : Emit::None;
 }
 
 static const char *noneReason(const ConstConv &cc) {
-  return cc.ternary ? "input too large for int32 tap tables" : "non-ternary filter, restructure-dense off";
+  return cc.ternary ? "conv does not fit the int32 tap tables" : "non-ternary filter, restructure-dense off";
 }
 
-static const char *emitName(Emit e, bool table) {
+static const char *emitName(Emit e, Strategy s) {
   if (e == Emit::AddSub)
-    return table ? "table (B)" : "add/sub unrolled (A)";
+    return s == Strategy::Table     ? "table (B)"
+           : s == Strategy::TableTM ? "table tap-major (B2)"
+                                    : "add/sub unrolled (A)";
   if (e == Emit::Dense)
     return "dense x*w";
   return "left stock";
@@ -384,17 +403,19 @@ static FailureOr<Value> emitTable(PatternRewriter &rewriter, Location loc, Value
 template <typename ConvOp, bool Depthwise>
 struct ConvRewrite : public OpRewritePattern<ConvOp> {
   ConvRewrite(MLIRContext *ctx, bool skipZeros, bool restructureDense, bool chainSlices,
-              bool table, bool fuseEpilogue)
+              Strategy strategy, bool fuseEpilogue)
       : OpRewritePattern<ConvOp>(ctx), skipZeros(skipZeros),
-        restructureDense(restructureDense), chainSlices(chainSlices), table(table),
+        restructureDense(restructureDense), chainSlices(chainSlices), strategy(strategy),
         fuseEpilogue(fuseEpilogue) {}
-  bool skipZeros, restructureDense, chainSlices, table, fuseEpilogue;
+  bool skipZeros, restructureDense, chainSlices;
+  Strategy strategy;
+  bool fuseEpilogue;
 
   LogicalResult matchAndRewrite(ConvOp conv, PatternRewriter &rewriter) const override {
     FailureOr<ConstConv> cc = matchConv(conv, Depthwise);
     if (failed(cc))
       return rewriter.notifyMatchFailure(conv, "filter is not a readable f32 constant");
-    Emit e = decide(*cc, skipZeros, restructureDense, table);
+    Emit e = decide(*cc, skipZeros, restructureDense, strategy);
     if (e == Emit::None)
       return rewriter.notifyMatchFailure(conv, noneReason(*cc));
 
@@ -414,7 +435,14 @@ struct ConvRewrite : public OpRewritePattern<ConvOp> {
       rewriter.setInsertionPoint(epi.last);
 
     Value out;
-    if (addSub && table) {
+    if (addSub && strategy == Strategy::TableTM) {
+      std::vector<std::vector<ternary::TableTap>> tm(taps.size());
+      for (size_t f = 0; f < taps.size(); ++f)
+        for (const Tap &t : taps[f])
+          tm[f].push_back({t.c, t.i, t.j, t.positive});
+      out = ternary::emitTableTM(rewriter, conv.getLoc(), input, init, outType, cc->strideH,
+                                 cc->strideW, tm, ep);
+    } else if (addSub && strategy == Strategy::Table) {
       FailureOr<Value> b = emitTable(rewriter, conv.getLoc(), input, init, outType, *cc, taps, ep);
       if (failed(b))
         return rewriter.notifyMatchFailure(conv, "input too large for int32 offsets");
@@ -454,19 +482,19 @@ struct TernaryConvRewritePass
   using TernaryConvRewriteBase::TernaryConvRewriteBase;
 
   void reportOne(int idx, const char *kind, Operation *conv, FailureOr<ConstConv> cc,
-                 bool table) {
+                 Strategy s) {
     llvm::errs() << "[ternary] #" << idx << " " << kind << ": ";
     if (failed(cc)) {
       llvm::errs() << "not a constant filter (left stock)\n";
       return;
     }
     int64_t total = cc->F * cc->C * cc->KH * cc->KW;
-    Emit e = decide(*cc, skipZeros, restructureDense, table);
+    Emit e = decide(*cc, skipZeros, restructureDense, s);
     llvm::errs() << "F=" << cc->F << " C=" << cc->C << " K=" << cc->KH << "x" << cc->KW
                  << " s=" << cc->strideH << " " << (cc->ternary ? "ternary" : "non-ternary")
                  << " nnz=" << cc->nnz << "/" << total << " ("
                  << llvm::format("%.1f", 100.0 * (total - cc->nnz) / total) << "% zero) -> "
-                 << emitName(e, table);
+                 << emitName(e, s);
     if (e == Emit::None)
       llvm::errs() << " (" << noneReason(*cc) << ")";
     if (e != Emit::None && fuseEpilogue) {
@@ -480,25 +508,31 @@ struct TernaryConvRewritePass
   void runOnOperation() override {
     func::FuncOp func = getOperation();
 
-    if (strategy != "unrolled" && strategy != "table") {
+    Strategy s;
+    if (strategy == "unrolled")
+      s = Strategy::Unrolled;
+    else if (strategy == "table")
+      s = Strategy::Table;
+    else if (strategy == "table-tm")
+      s = Strategy::TableTM;
+    else {
       func.emitError() << "ternary-conv-rewrite: unknown strategy '" << strategy << "'";
       return signalPassFailure();
     }
-    bool table = (strategy == "table");
 
     if (report) {
       int idx = 0;
       func.walk([&](Operation *op) {
         if (auto c = dyn_cast<linalg::Conv2DNchwFchwOp>(op))
-          reportOne(idx++, "conv", c, matchConv(c, false), table);
+          reportOne(idx++, "conv", c, matchConv(c, false), s);
         else if (auto d = dyn_cast<linalg::DepthwiseConv2DNchwChwOp>(op))
-          reportOne(idx++, "depthwise", d, matchConv(d, true), table);
+          reportOne(idx++, "depthwise", d, matchConv(d, true), s);
       });
     }
 
     RewritePatternSet patterns(&getContext());
     patterns.add<FchwRewrite, DepthwiseRewrite>(&getContext(), skipZeros, restructureDense,
-                                                chainSlices, table, fuseEpilogue);
+                                                chainSlices, s, fuseEpilogue);
     if (failed(applyPatternsGreedily(func, std::move(patterns))))
       signalPassFailure();
   }

@@ -57,6 +57,9 @@ VARIANTS: Dict[str, tuple] = {
     "B":          ("ternary", "strategy=table skip-zeros=true restructure-dense=true chain-slices=false fuse-epilogue=false"),
     "Bfused":     ("ternary", "strategy=table skip-zeros=true restructure-dense=true chain-slices=false fuse-epilogue=true"),
     "B_nohybrid": ("ternary", "strategy=table skip-zeros=true restructure-dense=false chain-slices=false fuse-epilogue=false"),
+    "B2":          ("ternary", "strategy=table-tm skip-zeros=true restructure-dense=true chain-slices=false fuse-epilogue=false"),
+    "B2fused":     ("ternary", "strategy=table-tm skip-zeros=true restructure-dense=true chain-slices=false fuse-epilogue=true"),
+    "B2_nohybrid": ("ternary", "strategy=table-tm skip-zeros=true restructure-dense=false chain-slices=false fuse-epilogue=false"),
     "B0rw":       ("fp32",    "strategy=unrolled skip-zeros=true restructure-dense=true chain-slices=true fuse-epilogue=false"),
     "B0fused":    ("fp32",    "strategy=unrolled skip-zeros=true restructure-dense=true chain-slices=true fuse-epilogue=true"),
 }

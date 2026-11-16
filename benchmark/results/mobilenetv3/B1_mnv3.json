@@ -1,0 +1,89 @@
+{
+  "tag": "B1_mnv3",
+  "model": "mobilenetv3",
+  "files": {
+    "mlir": "compiler/ir/mobilenetv3/T3/ternary.linalg-on-tensors.mlir",
+    "mlir_sha256": "13135f7b5ab819fb",
+    "ref": "runs/mobilenetv3_small_qat/mobilenetv3_small_ternary_folded_ref.npz",
+    "ref_sha256": "c3fb09e262cbb76c",
+    "provenance": {
+      "variant": "stock",
+      "base": "ternary",
+      "sha256": "13135f7b5ab819fb4f4dab49806b78df8a0a492e6e1e7965512b19926ca41234",
+      "source": "runs/mobilenetv3_small_qat/mobilenetv3_small_ternary_folded.pt2",
+      "source_sha256": "4521be2134cda7ea4a07f9c8fa069f71f0ebb59a2fbcedc13719f04cab1d5954",
+      "cmd": "python compiler/import_mlir.py --pt2 runs/mobilenetv3_small_qat/mobilenetv3_small_ternary_folded.pt2 --out compiler/ir/mobilenetv3/T3/ternary --stages linalg-on-tensors",
+      "generated_utc": null,
+      "note": "registered, not regenerated (re-run with --import to regenerate)"
+    }
+  },
+  "env": {
+    "timestamp_utc": "2026-11-16T19:27:01+00:00",
+    "hostname": "compt287",
+    "cpu_model": "Intel(R) Xeon(R) CPU E5-2650 v4 @ 2.20GHz",
+    "logical_cpus": 24,
+    "cpu_affinity": [
+      0
+    ],
+    "cpu_governor": "performance",
+    "kernel": "4.18.0-553.el8_10.x86_64",
+    "slurm_job_id": "4260393",
+    "slurm_nodelist": "compt287",
+    "slurm_cpus_on_node": "24",
+    "omp_num_threads": null,
+    "python": "3.12.3",
+    "numpy": "2.1.2",
+    "torch": "2.15.0.dev20260917+cpu",
+    "mlir_opt_version": "LLVM (http://llvm.org/):\n  LLVM version 24.0.0git\n  Optimized build with assertions.",
+    "git_commit": "52eca63",
+    "git_dirty": true,
+    "pipeline": "builtin.module(one-shot-bufferize{bufferize-function-boundaries=true function-boundary-type-conversion=identity-layout-map},buffer-results-to-out-params{hoist-static-allocs=true modify-public-functions=true},buffer-deallocation-pipeline,convert-linalg-to-loops,convert-scf-to-cf,expand-strided-metadata,lower-affine,convert-vector-to-llvm,convert-ub-to-llvm,finalize-memref-to-llvm,convert-math-to-llvm,convert-arith-to-llvm,convert-func-to-llvm,convert-cf-to-llvm,reconcile-unrealized-casts)"
+  },
+  "compile_seconds": 10.09192068874836,
+  "opt_level": 3,
+  "verify": {
+    "n": 10000,
+    "n_total": 10000,
+    "finite": true,
+    "max_abs_diff": 2.288818359375e-05,
+    "rel_diff": 1.0728073204080314e-06,
+    "worst_sample": 7844,
+    "pred_flips": 0,
+    "top1_compiled": 76.14,
+    "top1_ref": 76.14,
+    "rel_tol": 1e-05,
+    "max_flips": 1,
+    "seconds": 75.05696669220924,
+    "pass": true
+  },
+  "timing": {
+    "end_to_end": {
+      "median_ms": 7.1183805,
+      "p25_ms": 7.091920249999999,
+      "p75_ms": 7.15004125,
+      "iqr_ms": 0.058121000000000755,
+      "min_ms": 7.052589,
+      "max_ms": 7.508963,
+      "mean_ms": 7.130400804999999,
+      "std_ms": 0.06307920643204835,
+      "runs": 200,
+      "warmup": 20,
+      "call_overhead_us": 0.217
+    },
+    "kernel": {
+      "median_ms": 6.9289024999999995,
+      "p25_ms": 6.921096749999999,
+      "p75_ms": 6.991107749999999,
+      "iqr_ms": 0.07001100000000005,
+      "min_ms": 6.911209,
+      "max_ms": 7.709843,
+      "mean_ms": 6.976267024999999,
+      "std_ms": 0.12030969830086177,
+      "runs": 200,
+      "warmup": 20,
+      "call_overhead_us": 0.218
+    },
+    "marshalling_us": 189.47800000000026
+  },
+  "valid": true
+}

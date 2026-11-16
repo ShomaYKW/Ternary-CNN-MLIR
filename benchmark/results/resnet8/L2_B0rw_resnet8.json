@@ -1,0 +1,12 @@
+{
+  "a": "compiler/ir/resnet8/FP32/fp32.linalg-on-tensors.mlir",
+  "b": "compiler/ir/resnet8/FP32/fp32_B0rw.linalg-on-tensors.mlir",
+  "ref": "runs/resnet8_fp32/resnet8_fp32_ref.npz",
+  "n": 10000,
+  "finite": true,
+  "max_abs_diff": 0.0,
+  "value_equal": 1.0,
+  "bitwise_equal": 1.0,
+  "allow_signed_zero": false,
+  "pass": true
+}

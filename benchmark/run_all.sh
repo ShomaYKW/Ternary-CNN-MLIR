@@ -15,9 +15,9 @@
 #   sbatch benchmark/run_all.sh resnet8 mobilenetv3   # some models
 #   VARIANTS="A B" sbatch benchmark/run_all.sh        # some variants (tags below)
 # Default grid:
-#   resnet8:              B0 B1 B0rw B0fused A Afused A_nohybrid B Bfused B_nohybrid
-#   mobilenetv3/resnet18: B0 B1 B Bfused B_nohybrid   (unrolled IR -- A family, B0rw/B0fused -- is
-#                                                      too large to compile on these models)
+#   resnet8:              B0 B1 B0rw B0fused A Afused A_nohybrid B Bfused B_nohybrid B2 B2fused B2_nohybrid
+#   mobilenetv3/resnet18: B0 B1 B Bfused B_nohybrid B2 B2fused B2_nohybrid
+#                         (unrolled IR -- A family, B0rw/B0fused -- is too large to compile there)
 # L2 (compare.py) gates every rewritten variant except *fused, which only need L3 (reference); their
 # L2 result is still written to L2_<tag>.json.
 # Environment knobs:
@@ -33,8 +33,8 @@ mkdir -p benchmark/logs
 source "$HOME/mlir_env.sh" >/dev/null 2>&1
 
 MODELS=("$@"); [ ${#MODELS[@]} -eq 0 ] && MODELS=(resnet8 mobilenetv3 resnet18)
-R8_VARS="B0 B1 B0rw B0fused A Afused A_nohybrid B Bfused B_nohybrid"
-BIG_VARS="B0 B1 B Bfused B_nohybrid"
+R8_VARS="B0 B1 B0rw B0fused A Afused A_nohybrid B Bfused B_nohybrid B2 B2fused B2_nohybrid"
+BIG_VARS="B0 B1 B Bfused B_nohybrid B2 B2fused B2_nohybrid"
 N_VERIFY_R18=${N_VERIFY_R18:-1000}
 
 # One core: the first CPU this job may use (taskset -c 0 fails if core 0 is not allocated).

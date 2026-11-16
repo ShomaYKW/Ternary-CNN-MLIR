@@ -1,0 +1,89 @@
+{
+  "tag": "B1_resnet8",
+  "model": "resnet8",
+  "files": {
+    "mlir": "compiler/ir/resnet8/T3/ternary.linalg-on-tensors.mlir",
+    "mlir_sha256": "841331fe38c6af87",
+    "ref": "runs/resnet8_qat/resnet8_ternary_folded_ref.npz",
+    "ref_sha256": "a500685036872ecb",
+    "provenance": {
+      "variant": "stock",
+      "base": "ternary",
+      "sha256": "841331fe38c6af870785d78995da8a42089bd344331376a11077f4254b9ee21e",
+      "source": "runs/resnet8_qat/resnet8_ternary_folded.pt2",
+      "source_sha256": "45a22ccc39cf4cd83c8de976ce20f6a3f56201bccd88c11e5910b4661755e621",
+      "cmd": "python compiler/import_mlir.py --pt2 runs/resnet8_qat/resnet8_ternary_folded.pt2 --out compiler/ir/resnet8/T3/ternary --stages linalg-on-tensors",
+      "generated_utc": null,
+      "note": "registered, not regenerated (re-run with --import to regenerate)"
+    }
+  },
+  "env": {
+    "timestamp_utc": "2026-11-16T19:28:23+00:00",
+    "hostname": "compt267",
+    "cpu_model": "Intel(R) Xeon(R) CPU E5-2650 v4 @ 2.20GHz",
+    "logical_cpus": 24,
+    "cpu_affinity": [
+      0
+    ],
+    "cpu_governor": "performance",
+    "kernel": "4.18.0-553.el8_10.x86_64",
+    "slurm_job_id": "4260392",
+    "slurm_nodelist": "compt267",
+    "slurm_cpus_on_node": "24",
+    "omp_num_threads": null,
+    "python": "3.12.3",
+    "numpy": "2.1.2",
+    "torch": "2.15.0.dev20260917+cpu",
+    "mlir_opt_version": "LLVM (http://llvm.org/):\n  LLVM version 24.0.0git\n  Optimized build with assertions.",
+    "git_commit": "52eca63",
+    "git_dirty": true,
+    "pipeline": "builtin.module(one-shot-bufferize{bufferize-function-boundaries=true function-boundary-type-conversion=identity-layout-map},buffer-results-to-out-params{hoist-static-allocs=true modify-public-functions=true},buffer-deallocation-pipeline,convert-linalg-to-loops,convert-scf-to-cf,expand-strided-metadata,lower-affine,convert-vector-to-llvm,convert-ub-to-llvm,finalize-memref-to-llvm,convert-math-to-llvm,convert-arith-to-llvm,convert-func-to-llvm,convert-cf-to-llvm,reconcile-unrealized-casts)"
+  },
+  "compile_seconds": 1.8637923914939165,
+  "opt_level": 3,
+  "verify": {
+    "n": 10000,
+    "n_total": 10000,
+    "finite": true,
+    "max_abs_diff": 7.62939453125e-06,
+    "rel_diff": 3.1665082225114827e-07,
+    "worst_sample": 4713,
+    "pred_flips": 0,
+    "top1_compiled": 84.49,
+    "top1_ref": 84.49,
+    "rel_tol": 1e-05,
+    "max_flips": 1,
+    "seconds": 129.1365592367947,
+    "pass": true
+  },
+  "timing": {
+    "end_to_end": {
+      "median_ms": 12.762239000000001,
+      "p25_ms": 12.727788,
+      "p75_ms": 12.809570749999999,
+      "iqr_ms": 0.08178274999999857,
+      "min_ms": 12.679775,
+      "max_ms": 13.533632,
+      "mean_ms": 12.787670945,
+      "std_ms": 0.10214940495412586,
+      "runs": 200,
+      "warmup": 20,
+      "call_overhead_us": 0.224
+    },
+    "kernel": {
+      "median_ms": 12.556772500000001,
+      "p25_ms": 12.52859625,
+      "p75_ms": 12.613641,
+      "iqr_ms": 0.08504474999999978,
+      "min_ms": 12.474376,
+      "max_ms": 13.702348,
+      "mean_ms": 12.59393591,
+      "std_ms": 0.1277287442783413,
+      "runs": 200,
+      "warmup": 20,
+      "call_overhead_us": 0.247
+    },
+    "marshalling_us": 205.4665
+  },
+  "valid": true
+}
