@@ -10,10 +10,13 @@
 //                          taps from int32 tables (CSR) and gathers from the flattened input
 // Non-ternary constant filters: dense restructure (acc + x*w) if restructure-dense, else stock.
 // All variants sum taps from the init in the original reduction order -> bit-identical results.
+// fuse-epilogue: the per-channel scale/bias (+ ReLU) chain after the conv is emitted inside the
+// same body (EpilogueFusion.cpp), and the fused op replaces the chain's last op.
 //
 //===----------------------------------------------------------------------===//
 
 #include "Ternary/Passes.h"
+#include "EpilogueFusion.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -187,7 +190,8 @@ static std::vector<std::vector<Tap>> extractTaps(const ConstConv &cc, bool skipZ
 
 static Value emitShiftAdd(PatternRewriter &rewriter, Location loc, Value input, Value init,
                           RankedTensorType outType, const ConstConv &cc,
-                          const std::vector<std::vector<Tap>> &taps, bool addSub, bool chain) {
+                          const std::vector<std::vector<Tap>> &taps, bool addSub, bool chain,
+                          const ternary::Epilogue *epi) {
   int64_t N = outType.getDimSize(0);
   int64_t OH = outType.getDimSize(2);
   int64_t OW = outType.getDimSize(3);
@@ -254,6 +258,9 @@ static Value emitShiftAdd(PatternRewriter &rewriter, Location loc, Value input, 
                       acc = b.create<arith::AddFOp>(l, acc, p);
                     }
                   }
+                  if (epi)
+                    acc = ternary::emitEpilogue(b, l, *epi, acc,
+                                                b.create<arith::ConstantIndexOp>(l, f));
                   b.create<linalg::YieldOp>(l, acc);
                 })
             .getResult(0);
@@ -278,7 +285,8 @@ static Value emitShiftAdd(PatternRewriter &rewriter, Location loc, Value input, 
 /// Sign packed into offs: v = off (add) or -(off+1) (subtract); off = v ^ (v >> 31).
 static FailureOr<Value> emitTable(PatternRewriter &rewriter, Location loc, Value input,
                                   Value init, RankedTensorType outType, const ConstConv &cc,
-                                  const std::vector<std::vector<Tap>> &taps) {
+                                  const std::vector<std::vector<Tap>> &taps,
+                                  const ternary::Epilogue *epi) {
   auto inType = cast<RankedTensorType>(input.getType());
   int64_t Cin = inType.getDimSize(1), Hp = inType.getDimSize(2), Wp = inType.getDimSize(3);
   int64_t chanStride = Hp * Wp;
@@ -360,7 +368,10 @@ static FailureOr<Value> emitTable(PatternRewriter &rewriter, Location loc, Value
                       Value r = lb.create<arith::SelectOp>(ll, neg, subv, addv);
                       lb.create<scf::YieldOp>(ll, ValueRange{r});
                     });
-                b.create<linalg::YieldOp>(l, loop.getResult(0));
+                Value r = loop.getResult(0);
+                if (epi)
+                  r = ternary::emitEpilogue(b, l, *epi, r, f);
+                b.create<linalg::YieldOp>(l, r);
               })
           .getResult(0);
   return out;
@@ -373,10 +384,11 @@ static FailureOr<Value> emitTable(PatternRewriter &rewriter, Location loc, Value
 template <typename ConvOp, bool Depthwise>
 struct ConvRewrite : public OpRewritePattern<ConvOp> {
   ConvRewrite(MLIRContext *ctx, bool skipZeros, bool restructureDense, bool chainSlices,
-              bool table)
+              bool table, bool fuseEpilogue)
       : OpRewritePattern<ConvOp>(ctx), skipZeros(skipZeros),
-        restructureDense(restructureDense), chainSlices(chainSlices), table(table) {}
-  bool skipZeros, restructureDense, chainSlices, table;
+        restructureDense(restructureDense), chainSlices(chainSlices), table(table),
+        fuseEpilogue(fuseEpilogue) {}
+  bool skipZeros, restructureDense, chainSlices, table, fuseEpilogue;
 
   LogicalResult matchAndRewrite(ConvOp conv, PatternRewriter &rewriter) const override {
     FailureOr<ConstConv> cc = matchConv(conv, Depthwise);
@@ -392,17 +404,40 @@ struct ConvRewrite : public OpRewritePattern<ConvOp> {
     Value input = conv.getInputs()[0];
     Value init = conv.getOutputs()[0];
 
+    // Fusion: emit at the chain's last op (its per-channel operands may be defined after the conv).
+    ternary::Epilogue epi;
+    if (fuseEpilogue)
+      epi = ternary::matchEpilogue(conv->getResult(0));
+    const ternary::Epilogue *ep = epi.empty() ? nullptr : &epi;
+    OpBuilder::InsertionGuard guard(rewriter);
+    if (ep)
+      rewriter.setInsertionPoint(epi.last);
+
     Value out;
     if (addSub && table) {
-      FailureOr<Value> b = emitTable(rewriter, conv.getLoc(), input, init, outType, *cc, taps);
+      FailureOr<Value> b = emitTable(rewriter, conv.getLoc(), input, init, outType, *cc, taps, ep);
       if (failed(b))
         return rewriter.notifyMatchFailure(conv, "input too large for int32 offsets");
       out = *b;
     } else {
       out = emitShiftAdd(rewriter, conv.getLoc(), input, init, outType, *cc, taps, addSub,
-                         chainSlices);
+                         chainSlices, ep);
     }
-    rewriter.replaceOp(conv, out);
+    if (!ep) {
+      rewriter.replaceOp(conv, out);
+      return success();
+    }
+    SmallVector<Operation *> chain;               // conv's single-use chain, up to epi.last
+    for (Operation *op = *conv->getResult(0).getUsers().begin();;
+         op = *op->getResult(0).getUsers().begin()) {
+      chain.push_back(op);
+      if (op == epi.last)
+        break;
+    }
+    rewriter.replaceOp(epi.last, out);
+    for (auto it = std::next(chain.rbegin()); it != chain.rend(); ++it)
+      rewriter.eraseOp(*it);
+    rewriter.eraseOp(conv);
     return success();
   }
 };
@@ -418,7 +453,8 @@ struct TernaryConvRewritePass
     : public ternary::impl::TernaryConvRewriteBase<TernaryConvRewritePass> {
   using TernaryConvRewriteBase::TernaryConvRewriteBase;
 
-  void reportOne(int idx, const char *kind, FailureOr<ConstConv> cc, bool table) {
+  void reportOne(int idx, const char *kind, Operation *conv, FailureOr<ConstConv> cc,
+                 bool table) {
     llvm::errs() << "[ternary] #" << idx << " " << kind << ": ";
     if (failed(cc)) {
       llvm::errs() << "not a constant filter (left stock)\n";
@@ -433,6 +469,11 @@ struct TernaryConvRewritePass
                  << emitName(e, table);
     if (e == Emit::None)
       llvm::errs() << " (" << noneReason(*cc) << ")";
+    if (e != Emit::None && fuseEpilogue) {
+      ternary::Epilogue epi = ternary::matchEpilogue(conv->getResult(0));
+      llvm::errs() << " +epilogue(" << epi.steps.size() << " ops" << (epi.relu ? ", relu" : "")
+                   << ")";
+    }
     llvm::errs() << "\n";
   }
 
@@ -449,15 +490,15 @@ struct TernaryConvRewritePass
       int idx = 0;
       func.walk([&](Operation *op) {
         if (auto c = dyn_cast<linalg::Conv2DNchwFchwOp>(op))
-          reportOne(idx++, "conv", matchConv(c, false), table);
+          reportOne(idx++, "conv", c, matchConv(c, false), table);
         else if (auto d = dyn_cast<linalg::DepthwiseConv2DNchwChwOp>(op))
-          reportOne(idx++, "depthwise", matchConv(d, true), table);
+          reportOne(idx++, "depthwise", d, matchConv(d, true), table);
       });
     }
 
     RewritePatternSet patterns(&getContext());
     patterns.add<FchwRewrite, DepthwiseRewrite>(&getContext(), skipZeros, restructureDense,
-                                                chainSlices, table);
+                                                chainSlices, table, fuseEpilogue);
     if (failed(applyPatternsGreedily(func, std::move(patterns))))
       signalPassFailure();
   }

@@ -45,16 +45,20 @@ MODELS: Dict[str, Dict[str, tuple]] = {
 
 # variant -> (base model, ternary-conv-rewrite options). Every option is spelled out, so a later
 # change of a pass default cannot silently change what a variant means.
-# chain-slices matches how the existing results were produced: A-family with the in-place
-# insert_slice chain, B-family with the default concat (it only affects B's non-ternary convs,
-# which go through the unrolled dense emitter in hybrid mode).
+# Variant keys = benchmark tags. Hybrid (restructure-dense=true) is the default; *_nohybrid leave
+# non-ternary convs stock. chain-slices matches how the existing results were produced: A family
+# with the insert_slice chain, B family with concat (only B's dense convs use it).
+# *fused = + fuse-epilogue (per-channel scale/bias and a trailing ReLU inside the conv body).
 VARIANTS: Dict[str, tuple] = {
-    "A":       ("ternary", "strategy=unrolled skip-zeros=true restructure-dense=false chain-slices=true"),
-    "Adense":  ("ternary", "strategy=unrolled skip-zeros=false restructure-dense=false chain-slices=true"),
-    "Ahybrid": ("ternary", "strategy=unrolled skip-zeros=true restructure-dense=true chain-slices=true"),
-    "B":       ("ternary", "strategy=table skip-zeros=true restructure-dense=false chain-slices=false"),
-    "Bhybrid": ("ternary", "strategy=table skip-zeros=true restructure-dense=true chain-slices=false"),
-    "rw":      ("fp32",    "strategy=unrolled skip-zeros=false restructure-dense=false chain-slices=true"),
+    "A":          ("ternary", "strategy=unrolled skip-zeros=true restructure-dense=true chain-slices=true fuse-epilogue=false"),
+    "Afused":     ("ternary", "strategy=unrolled skip-zeros=true restructure-dense=true chain-slices=true fuse-epilogue=true"),
+    "A_nohybrid": ("ternary", "strategy=unrolled skip-zeros=true restructure-dense=false chain-slices=true fuse-epilogue=false"),
+    "Adense":     ("ternary", "strategy=unrolled skip-zeros=false restructure-dense=false chain-slices=true fuse-epilogue=false"),
+    "B":          ("ternary", "strategy=table skip-zeros=true restructure-dense=true chain-slices=false fuse-epilogue=false"),
+    "Bfused":     ("ternary", "strategy=table skip-zeros=true restructure-dense=true chain-slices=false fuse-epilogue=true"),
+    "B_nohybrid": ("ternary", "strategy=table skip-zeros=true restructure-dense=false chain-slices=false fuse-epilogue=false"),
+    "B0rw":       ("fp32",    "strategy=unrolled skip-zeros=true restructure-dense=true chain-slices=true fuse-epilogue=false"),
+    "B0fused":    ("fp32",    "strategy=unrolled skip-zeros=true restructure-dense=true chain-slices=true fuse-epilogue=true"),
 }
 POST = "cse"   # run after the rewrite; all existing variants were produced this way
 

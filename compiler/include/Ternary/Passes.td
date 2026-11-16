@@ -9,7 +9,10 @@ def TernaryConvRewrite : Pass<"ternary-conv-rewrite", "func::FuncOp"> {
     Anchors: linalg.conv_2d_nchw_fchw and linalg.depthwise_conv_2d_nchw_chw.
     Ternary filters -> add/sub with zero taps skipped, either unrolled per channel
     (strategy=unrolled, A) or as one gather loop over int32 tap tables (strategy=table, B).
-    Non-ternary constant filters -> dense restructure (acc + x*w) if restructure-dense.
+    Non-ternary constant filters -> dense restructure (acc + x*w) if restructure-dense
+    (hybrid, the default).
+    fuse-epilogue: the per-channel scale/bias chain after the conv (and a trailing ReLU)
+    is emitted inside the rewritten body instead of as separate elementwise ops.
   }];
   let dependentDialects = ["linalg::LinalgDialect", "tensor::TensorDialect",
                            "arith::ArithDialect", "scf::SCFDialect"];
@@ -19,9 +22,12 @@ def TernaryConvRewrite : Pass<"ternary-conv-rewrite", "func::FuncOp"> {
     Option<"skipZeros", "skip-zeros", "bool", /*default=*/"true",
            "true: ternary convs use add/sub and skip zeros. false: every constant conv "
            "is emitted as acc + x*w with all taps (A-dense ablation)">,
-    Option<"restructureDense", "restructure-dense", "bool", /*default=*/"false",
+    Option<"restructureDense", "restructure-dense", "bool", /*default=*/"true",
            "With skip-zeros=true: also rewrite NON-ternary constant convs as acc + x*w "
-           "(hybrid mode) instead of leaving them as stock convs">,
+           "(hybrid mode, default). false: leave them as stock convs">,
+    Option<"fuseEpilogue", "fuse-epilogue", "bool", /*default=*/"false",
+           "Fuse the per-channel mul/add/sub chain after each rewritten conv, and a "
+           "trailing ReLU, into the conv body (stops at anything else, e.g. a residual add)">,
     Option<"chainSlices", "chain-slices", "bool", /*default=*/"false",
            "true: write channels in place via extract/insert_slice chain (no copy, "
            "O(F^2) bufferization). false: independent channel tensors + one tensor.concat "

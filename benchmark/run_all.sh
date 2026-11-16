@@ -13,7 +13,13 @@
 # Submit from the repo root (logs go to benchmark/logs/):
 #   sbatch benchmark/run_all.sh                       # all models, all variants
 #   sbatch benchmark/run_all.sh resnet8 mobilenetv3   # some models
-#   VARIANTS="A B" sbatch benchmark/run_all.sh        # some variants (B0 B0rw B1 A Adense Ahybrid B Bhybrid)
+#   VARIANTS="A B" sbatch benchmark/run_all.sh        # some variants (tags below)
+# Default grid:
+#   resnet8:              B0 B1 B0rw B0fused A Afused A_nohybrid B Bfused B_nohybrid
+#   mobilenetv3/resnet18: B0 B1 B Bfused B_nohybrid   (unrolled IR -- A family, B0rw/B0fused -- is
+#                                                      too large to compile on these models)
+# L2 (compare.py) gates every rewritten variant except *fused, which only need L3 (reference); their
+# L2 result is still written to L2_<tag>.json.
 # Environment knobs:
 #   GEN=1             first run compiler/gen_variants.py for variants whose IR is missing
 #   SKIP_EXISTING=1   do not re-run cells that already have a result JSON
@@ -27,12 +33,13 @@ mkdir -p benchmark/logs
 source "$HOME/mlir_env.sh" >/dev/null 2>&1
 
 MODELS=("$@"); [ ${#MODELS[@]} -eq 0 ] && MODELS=(resnet8 mobilenetv3 resnet18)
-read -r -a VARS <<< "${VARIANTS:-B0 B0rw B1 A Adense Ahybrid B Bhybrid}"
+R8_VARS="B0 B1 B0rw B0fused A Afused A_nohybrid B Bfused B_nohybrid"
+BIG_VARS="B0 B1 B Bfused B_nohybrid"
 N_VERIFY_R18=${N_VERIFY_R18:-1000}
 
 # One core: the first CPU this job may use (taskset -c 0 fails if core 0 is not allocated).
 CPU=$(python -c "import os; print(min(os.sched_getaffinity(0)))")
-echo "[run_all] host $(hostname)  job ${SLURM_JOB_ID:-none}  cpu $CPU  models ${MODELS[*]}  variants ${VARS[*]}"
+echo "[run_all] host $(hostname)  job ${SLURM_JOB_ID:-none}  cpu $CPU  models ${MODELS[*]}  variants ${VARIANTS:-default}"
 
 declare -A SUFFIX=([resnet8]=resnet8 [mobilenetv3]=mnv3 [resnet18]=r18)
 declare -A RUN=([resnet8]=resnet8 [mobilenetv3]=mobilenetv3_small [resnet18]=resnet18)
@@ -41,13 +48,13 @@ declare -A RUN=([resnet8]=resnet8 [mobilenetv3]=mobilenetv3_small [resnet18]=res
 ir_of() {
   case $1 in
     B0)   echo FP32/fp32.linalg-on-tensors.mlir ;;
-    B0rw) echo FP32/fp32_rw.linalg-on-tensors.mlir ;;
+    B0rw|B0fused) echo "FP32/fp32_$1.linalg-on-tensors.mlir" ;;
     B1)   echo T3/ternary.linalg-on-tensors.mlir ;;
     *)    echo "T3/ternary_$1.linalg-on-tensors.mlir" ;;
   esac
 }
-base_of() { case $1 in B0|B0rw) echo B0 ;; *) echo B1 ;; esac; }
-gen_name() { case $1 in B0rw) echo rw ;; *) echo "$1" ;; esac; }
+base_of() { case $1 in B0*) echo B0 ;; *) echo B1 ;; esac; }
+gen_name() { echo "$1"; }
 
 FAILED=()
 for model in "${MODELS[@]}"; do
@@ -56,6 +63,8 @@ for model in "${MODELS[@]}"; do
   ref_t3=runs/${run}_qat/${run}_ternary_folded_ref.npz
   nflag=(); [ "$model" = resnet18 ] && [ "$N_VERIFY_R18" != all ] && nflag=(--n-verify "$N_VERIFY_R18")
   cflag=(); [ "$model" = resnet18 ] && [ "$N_VERIFY_R18" != all ] && cflag=(--n "$N_VERIFY_R18")
+  default_vars=$BIG_VARS; [ "$model" = resnet8 ] && default_vars=$R8_VARS
+  read -r -a VARS <<< "${VARIANTS:-$default_vars}"
 
   for v in "${VARS[@]}"; do
     ir=compiler/ir/$model/$(ir_of "$v")
@@ -81,7 +90,9 @@ for model in "${MODELS[@]}"; do
     if [ "${NO_L2:-0}" != 1 ] && [ "$v" != "$base" ]; then
       echo "=== [L2] $tag vs ${base}_${sfx}"
       taskset -c "$CPU" python benchmark/compare.py "compiler/ir/$model/$(ir_of "$base")" "$ir" "$ref" \
-        "${cflag[@]}" --json "benchmark/results/$model/L2_${tag}.json" || FAILED+=("L2:$tag")
+        "${cflag[@]}" --json "benchmark/results/$model/L2_${tag}.json" \
+        || { case $v in *fused) echo "[run_all] L2 differs for $tag (informational: fused variants need L3 only)" ;;
+                          *) FAILED+=("L2:$tag") ;; esac; }
     fi
   done
 done

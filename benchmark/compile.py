@@ -27,7 +27,7 @@ STAGES: List[Tuple[str, str]] = [
     ("bufferize", ",".join([
         "one-shot-bufferize{bufferize-function-boundaries=true "
         "function-boundary-type-conversion=identity-layout-map}",
-        "buffer-results-to-out-params{hoist-static-allocs=true modify-public-functions=true}",
+        "buffer-results-to-out-params{hoist-static-allocs=true modify-public-functions=true}",  # (verify option name)
         "buffer-deallocation-pipeline",                             # free every internal alloc
     ])),
     # 2. structured ops -> plain loops, one scf.for per iterator, in iterator order.
